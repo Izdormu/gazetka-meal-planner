@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sanitizeNextPath } from "@/lib/auth/redirect";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -7,11 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const nextParam = searchParams.get("next");
-  const safeNext =
-    nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
-      ? nextParam
-      : "/plan";
+  const safeNext = sanitizeNextPath(searchParams.get("next"));
 
   if (code) {
     const supabase = await createClient();

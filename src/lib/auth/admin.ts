@@ -50,7 +50,7 @@ export async function requireAdminUser(): Promise<AdminAuthResult> {
   }
 
   const email = user.email ?? null;
-  if (!isAdminUser(email) || !email) {
+  if (!isAdminUser(email) || !email || !user.email_confirmed_at) {
     return { status: "forbidden", email };
   }
 

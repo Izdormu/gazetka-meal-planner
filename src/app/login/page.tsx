@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowLeft, ShoppingBasket } from "lucide-react";
 import { LoginForm } from "@/components/auth/login-form";
+import { sanitizeNextPath } from "@/lib/auth/redirect";
 import { getDictionary } from "@/lib/i18n";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 
@@ -22,8 +23,7 @@ async function LoginFormSection({
   searchParams: Promise<{ error?: string; next?: string }>;
 }) {
   const { error, next } = await searchParams;
-  const safeNext =
-    next && next.startsWith("/") && !next.startsWith("//") ? next : "/plan";
+  const safeNext = sanitizeNextPath(next);
   const { isConfigured } = getSupabaseConfig();
 
   return (

@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { sanitizeNextPath } from "@/lib/auth/redirect";
 import { getDictionary } from "@/lib/i18n";
 import { MagicLinkFormSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
@@ -38,8 +39,7 @@ export function LoginForm({
     initialError === "auth_callback_failed" ? dict.auth.callbackError : null
   );
 
-  const safeNext =
-    nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/plan";
+  const safeNext = sanitizeNextPath(nextPath);
   const encodedNext = encodeURIComponent(safeNext);
 
   async function handleGoogleLogin() {
