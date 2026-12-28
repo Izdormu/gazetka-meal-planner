@@ -2,7 +2,12 @@ import { z } from "zod";
 
 export const StoreSlugSchema = z.enum(["biedronka", "lidl"]);
 
-export const FlyerStatusSchema = z.enum(["draft", "active", "archived"]);
+export const FlyerStatusSchema = z.enum([
+  "draft",
+  "active",
+  "published",
+  "archived",
+]);
 
 export const UniversalModeSchema = z.enum([
   "high_protein",
@@ -22,6 +27,43 @@ export const MacrosSchema = z.object({
   carbs_g: z.number().nonnegative(),
   fat_g: z.number().nonnegative(),
 });
+
+export const DealMacrosPer100gSchema = z.object({
+  kcal: z.number().nonnegative(),
+  protein: z.number().nonnegative(),
+  fat: z.number().nonnegative(),
+  carbs: z.number().nonnegative(),
+});
+
+export const ParsedDealSchema = z.object({
+  name: z.string().trim().min(1),
+  category: z.string().trim().min(1),
+  package_weight_g: z.number().int().positive(),
+  promo_price_pln: z.number().nonnegative(),
+  regular_price_pln: z.number().nonnegative().nullable(),
+  promo_condition: z.string().trim().nullable(),
+  macros_per_100g: DealMacrosPer100gSchema,
+});
+
+export const ParsedFlyerResponseSchema = z.object({
+  deals: z.array(ParsedDealSchema).min(1),
+});
+
+const IsoDateStringSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD format.");
+
+export const PublishFlyerRequestSchema = z
+  .object({
+    store: StoreSlugSchema,
+    valid_from: IsoDateStringSchema,
+    valid_to: IsoDateStringSchema,
+    deals: z.array(ParsedDealSchema).min(1),
+  })
+  .refine((data) => data.valid_to >= data.valid_from, {
+    message: "valid_to must be on or after valid_from.",
+    path: ["valid_to"],
+  });
 
 export const RecipeStepSchema = z.object({
   step_number: z.number().int().positive(),
@@ -76,6 +118,10 @@ export const UserProfileFormSchema = z.object({
   weekly_budget_pln: z.number().positive().nullable(),
 });
 
+export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;
+export type ParsedDeal = z.infer<typeof ParsedDealSchema>;
+export type ParsedFlyerResponse = z.infer<typeof ParsedFlyerResponseSchema>;
+export type PublishFlyerRequest = z.infer<typeof PublishFlyerRequestSchema>;
 export type GeneratedMeal = z.infer<typeof GeneratedMealSchema>;
 export type GeneratedPlan = z.infer<typeof GeneratedPlanSchema>;
 export type UserProfileFormValues = z.infer<typeof UserProfileFormSchema>;

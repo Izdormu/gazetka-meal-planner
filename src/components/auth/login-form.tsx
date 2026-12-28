@@ -22,11 +22,13 @@ const dict = getDictionary("pl");
 interface LoginFormProps {
   isSupabaseConfigured: boolean;
   initialError?: string;
+  nextPath?: string;
 }
 
 export function LoginForm({
   isSupabaseConfigured,
   initialError,
+  nextPath = "/plan",
 }: LoginFormProps) {
   const [email, setEmail] = useState("");
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -35,6 +37,10 @@ export function LoginForm({
   const [errorMessage, setErrorMessage] = useState<string | null>(
     initialError === "auth_callback_failed" ? dict.auth.callbackError : null
   );
+
+  const safeNext =
+    nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/plan";
+  const encodedNext = encodeURIComponent(safeNext);
 
   async function handleGoogleLogin() {
     setErrorMessage(null);
@@ -49,7 +55,7 @@ export function LoginForm({
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/auth/callback?next=/plan`,
+        redirectTo: `${window.location.origin}/auth/callback?next=${encodedNext}`,
       },
     });
 
@@ -79,7 +85,7 @@ export function LoginForm({
     const { error } = await supabase.auth.signInWithOtp({
       email: parsed.data.email,
       options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=/plan`,
+        emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodedNext}`,
       },
     });
 

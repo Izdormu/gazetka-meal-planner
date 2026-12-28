@@ -13,19 +13,25 @@ export const metadata: Metadata = {
 };
 
 interface LoginPageProps {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 }
 
 async function LoginFormSection({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 }) {
-  const { error } = await searchParams;
+  const { error, next } = await searchParams;
+  const safeNext =
+    next && next.startsWith("/") && !next.startsWith("//") ? next : "/plan";
   const { isConfigured } = getSupabaseConfig();
 
   return (
-    <LoginForm isSupabaseConfigured={isConfigured} initialError={error} />
+    <LoginForm
+      isSupabaseConfigured={isConfigured}
+      initialError={error}
+      nextPath={safeNext}
+    />
   );
 }
 

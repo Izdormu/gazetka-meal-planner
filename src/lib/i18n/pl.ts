@@ -152,4 +152,72 @@ export const plDictionary: Dictionary = {
     footerNote:
       "Logując się, akceptujesz zapis swoich preferencji zakupowych w bazie Supabase (chronionej przez RLS).",
   },
+  adminFlyers: {
+    pageTitle: "Panel gazetek",
+    eyebrow: "Panel administratora",
+    title: "Gazetki i parser AI",
+    subtitle:
+      "Wgraj zdjęcia lub PDF gazetki Biedronki albo Lidla, sprawdź odczytane promocje i opublikuj je do bazy.",
+    backToApp: "Wróć do Planu",
+    signedInAs: "Admin",
+    forbiddenTitle: "Brak dostępu (403)",
+    forbiddenDescription:
+      "To konto nie znajduje się na liście ADMIN_EMAIL uprawnionej do zarządzania gazetkami.",
+    unconfiguredTitle: "Wymagana konfiguracja środowiska",
+    unconfiguredDescription:
+      "Dodaj zmienne NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, ADMIN_EMAIL, GEMINI_API_KEY oraz SUPABASE_SERVICE_ROLE_KEY w .env.local lub ustawieniach Vercel.",
+    uploadCardTitle: "Nowa gazetka",
+    uploadCardDescription:
+      "Wybierz sklep, zakres dat promocji i wgraj od 1 do 5 plików.",
+    storeLabel: "Sklep",
+    validFromLabel: "Ważna od",
+    validToLabel: "Ważna do",
+    filesLabel: "Strony gazetki (JPG, PNG, WebP lub PDF)",
+    filesDropTitle: "Kliknij, aby wybrać pliki gazetki",
+    filesDropHint: "Maksymalnie 5 plików · łącznie do 4 MB",
+    removeFileAria: "Usuń plik",
+    parseCta: "Analizuj gazetkę przez Gemini AI",
+    parsingCta: "Analizowanie gazetki...",
+    addManualRowCta: "Dodaj produkt ręcznie",
+    previewTitle: "Podgląd i edycja promocji",
+    previewCountSuffix: "poz.",
+    disclaimer:
+      "Ceny, gramatury i makroskładniki są wartościami szacunkowymi odczytanymi z gazetki — zweryfikuj je przed publikacją.",
+    columns: {
+      name: "Produkt",
+      category: "Kategoria",
+      weightG: "Waga (g)",
+      promoPrice: "Promo (zł)",
+      regularPrice: "Regularna (zł)",
+      condition: "Warunek",
+      kcal: "Kcal",
+      protein: "B",
+      fat: "T",
+      carbs: "W",
+      actions: "Usuń",
+    },
+    conditionPlaceholder: "np. z kartą, 2+1",
+    regularPricePlaceholder: "opcjonalnie",
+    removeRowAria: "Usuń wiersz",
+    publishCta: "Opublikuj do bazy",
+    publishingCta: "Publikowanie...",
+    publishSuccessTitle: "Gazetka została opublikowana",
+    publishSuccessDescription:
+      "Zapisano rekord w tabeli flyers (status: published) oraz pozycje promocyjne w tabeli deals.",
+    publishAnotherCta: "Dodaj kolejną gazetkę",
+    errors: {
+      tooFewFiles: "Wybierz co najmniej 1 plik (obraz lub PDF).",
+      tooManyFiles: "Możesz wgrać maksymalnie 5 plików naraz.",
+      invalidFileType:
+        "Nieobsługiwany typ pliku. Dozwolone są tylko JPG, PNG, WebP i PDF.",
+      fileTooLarge: "Plik przekracza maksymalny rozmiar 4 MB.",
+      totalTooLarge: "Łączny rozmiar plików nie może przekroczyć 4 MB.",
+      invalidDateRange:
+        "Data zakończenia promocji nie może być wcześniejsza niż data rozpoczęcia.",
+      parseFailed: "Nie udało się odczytać promocji z gazetki.",
+      validationFailed:
+        "Sprawdź zaznaczone pola: nazwa, kategoria, dodatnia waga i nieujemne ceny/makro są wymagane.",
+      publishFailed: "Nie udało się opublikować gazetki do bazy Supabase.",
+    },
+  },
 };

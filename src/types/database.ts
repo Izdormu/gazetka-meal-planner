@@ -1,6 +1,6 @@
 export type StoreSlug = "biedronka" | "lidl";
 
-export type FlyerStatus = "draft" | "active" | "archived";
+export type FlyerStatus = "draft" | "active" | "published" | "archived";
 
 export type UniversalMode =
   | "high_protein"
@@ -18,6 +18,13 @@ export type Macros = {
   protein_g: number;
   carbs_g: number;
   fat_g: number;
+};
+
+export type DealMacrosPer100g = {
+  kcal: number;
+  protein: number;
+  fat: number;
+  carbs: number;
 };
 
 export type RecipeStep = {
@@ -52,7 +59,7 @@ export type DealRow = {
   promo_price_pln: number;
   regular_price_pln: number | null;
   promo_condition: string | null;
-  macros_per_100g: Macros;
+  macros_per_100g: DealMacrosPer100g;
   created_at: string;
   updated_at: string;
 };
@@ -138,7 +145,7 @@ export type Database = {
           promo_price_pln: number;
           regular_price_pln?: number | null;
           promo_condition?: string | null;
-          macros_per_100g?: Macros;
+          macros_per_100g?: DealMacrosPer100g;
           created_at?: string;
           updated_at?: string;
         };
@@ -151,7 +158,7 @@ export type Database = {
           promo_price_pln?: number;
           regular_price_pln?: number | null;
           promo_condition?: string | null;
-          macros_per_100g?: Macros;
+          macros_per_100g?: DealMacrosPer100g;
           created_at?: string;
           updated_at?: string;
         };
