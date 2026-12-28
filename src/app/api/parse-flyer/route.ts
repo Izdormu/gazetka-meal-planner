@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createPartFromUri, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { getGeminiModel } from "@/lib/ai/gemini";
+import { generateContentWithFallback } from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
 import { requireAdminUser } from "@/lib/auth/admin";
 import {
@@ -320,10 +320,8 @@ export async function POST(request: Request) {
             }
           : await waitForGeminiFileActive(ai, uploaded.name);
 
-      const model = getGeminiModel();
       const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType);
-      const response = await ai.models.generateContent({
-        model,
+      const { response, model } = await generateContentWithFallback(ai, {
         contents: [
           {
             role: "user",
@@ -337,7 +335,13 @@ export async function POST(request: Request) {
           temperature: 0.1,
           responseMimeType: "application/json",
           responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
+          thinkingConfig: {
+            thinkingBudget: 0,
+          },
         },
+        primaryTimeoutMs: 20_000,
+        fallbackTimeoutMs: 20_000,
+        lastFallbackTimeoutMs: 15_000,
       });
 
       await logAiUsage({
@@ -423,9 +427,7 @@ export async function POST(request: Request) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const model = getGeminiModel();
-    const response = await ai.models.generateContent({
-      model,
+    const { response, model } = await generateContentWithFallback(ai, {
       contents: [
         {
           role: "user",
@@ -439,7 +441,13 @@ export async function POST(request: Request) {
         temperature: 0.1,
         responseMimeType: "application/json",
         responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
+        thinkingConfig: {
+          thinkingBudget: 0,
+        },
       },
+      primaryTimeoutMs: 20_000,
+      fallbackTimeoutMs: 20_000,
+      lastFallbackTimeoutMs: 15_000,
     });
 
     await logAiUsage({

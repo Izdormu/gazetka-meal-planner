@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
-import { getGeminiModel } from "@/lib/ai/gemini";
+import { generateContentWithFallback } from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
 import { getDictionary } from "@/lib/i18n";
 import { calculateWholePackageShopping } from "@/lib/meal-plan-calculator";
@@ -335,9 +335,7 @@ export async function POST(request: Request) {
   let decoded: unknown;
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const model = getGeminiModel();
-    const response = await ai.models.generateContent({
-      model,
+    const { response, model } = await generateContentWithFallback(ai, {
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: {
         temperature: 0.25,
@@ -347,6 +345,9 @@ export async function POST(request: Request) {
           thinkingBudget: 0,
         },
       },
+      primaryTimeoutMs: 20_000,
+      fallbackTimeoutMs: 20_000,
+      lastFallbackTimeoutMs: 15_000,
     });
 
     await logAiUsage({
