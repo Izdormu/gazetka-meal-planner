@@ -4,7 +4,7 @@ import { requireAdminUser } from "@/lib/auth/admin";
 import { validateFlyerFiles } from "@/lib/flyer-upload";
 import { ParsedFlyerResponseSchema, StoreSlugSchema } from "@/lib/schemas";
 
-const GEMINI_VISION_MODEL = "gemini-2.5-flash";
+const GEMINI_VISION_MODEL = "gemini-3.5-flash";
 
 const FLYER_RESPONSE_JSON_SCHEMA = {
   type: "object",
