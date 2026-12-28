@@ -12,7 +12,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { requireAdminUser } from "@/lib/auth/admin";
+import { getWarsawTodayIso, listManagedFlyers } from "@/lib/flyers/lifecycle";
 import { getDictionary } from "@/lib/i18n";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const dict = getDictionary("pl");
 
@@ -20,8 +22,10 @@ export const metadata: Metadata = {
   title: dict.adminFlyers.pageTitle,
 };
 
-function formatDateIso(date: Date): string {
-  return date.toISOString().slice(0, 10);
+function addDaysIso(isoDate: string, days: number): string {
+  const base = new Date(`${isoDate}T00:00:00.000Z`);
+  base.setUTCDate(base.getUTCDate() + days);
+  return base.toISOString().slice(0, 10);
 }
 
 async function AdminFlyersGate() {
@@ -90,14 +94,18 @@ async function AdminFlyersGate() {
     );
   }
 
-  const today = new Date();
-  const nextWeek = new Date(today.getTime() + 6 * 24 * 60 * 60 * 1000);
+  const todayIso = getWarsawTodayIso();
+  const nextWeekIso = addDaysIso(todayIso, 6);
+  const admin = createAdminClient();
+  const initialFlyers = admin ? await listManagedFlyers(admin, todayIso) : [];
 
   return (
     <AdminFlyersClient
       adminEmail={auth.email}
-      defaultValidFrom={formatDateIso(today)}
-      defaultValidTo={formatDateIso(nextWeek)}
+      defaultValidFrom={todayIso}
+      defaultValidTo={nextWeekIso}
+      todayIso={todayIso}
+      initialFlyers={initialFlyers}
     />
   );
 }

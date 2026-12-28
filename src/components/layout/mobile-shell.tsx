@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { LogIn, ShoppingBasket } from "lucide-react";
+import { LogIn, ShieldCheck, ShoppingBasket } from "lucide-react";
+import { isAdminUser } from "@/lib/auth/admin";
 import { getDictionary } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/server";
 import { BottomNav } from "./bottom-nav";
@@ -9,6 +10,7 @@ const dict = getDictionary("pl");
 
 async function HeaderAuthStatus() {
   let userEmail: string | null = null;
+  let isAdmin = false;
 
   const supabase = await createClient();
   if (supabase) {
@@ -16,18 +18,34 @@ async function HeaderAuthStatus() {
       data: { user },
     } = await supabase.auth.getUser();
     userEmail = user?.email ?? null;
+    isAdmin = Boolean(
+      user?.email && user.email_confirmed_at && isAdminUser(user.email)
+    );
   }
 
   if (userEmail) {
     return (
-      <Link
-        id="header-profile-pill"
-        href="/profile"
-        className="flex h-9 max-w-[132px] items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
-      >
-        <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-        <span className="truncate">{userEmail.split("@")[0]}</span>
-      </Link>
+      <div className="flex items-center gap-1.5">
+        {isAdmin && (
+          <Link
+            id="header-admin-flyers-link"
+            href="/admin/flyers"
+            aria-label={dict.nav.adminFlyers}
+            className="inline-flex h-9 items-center gap-1 rounded-full border border-primary/30 bg-accent px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            <span>{dict.nav.adminShort}</span>
+          </Link>
+        )}
+        <Link
+          id="header-profile-pill"
+          href="/profile"
+          className="flex h-9 max-w-[116px] items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+        >
+          <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+          <span className="truncate">{userEmail.split("@")[0]}</span>
+        </Link>
+      </div>
     );
   }
 

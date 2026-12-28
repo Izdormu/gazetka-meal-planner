@@ -20,6 +20,8 @@ export interface Dictionary {
     shopping: string;
     profile: string;
     ariaLabel: string;
+    adminFlyers: string;
+    adminShort: string;
   };
   stores: Record<StoreSlug, string>;
   storeChoices: Record<
@@ -173,6 +175,9 @@ export interface Dictionary {
     savePreferencesCta: string;
     savedSuccess: string;
     savedLocallyHint: string;
+    adminSectionTitle: string;
+    adminSectionDescription: string;
+    adminFlyersCta: string;
   };
   auth: {
     backToApp: string;
@@ -252,6 +257,31 @@ export interface Dictionary {
       parseFailed: string;
       validationFailed: string;
       publishFailed: string;
+    };
+    list: {
+      title: string;
+      subtitle: string;
+      empty: string;
+      statusActive: string;
+      statusExpired: string;
+      statusArchived: string;
+      statusDraft: string;
+      dealsCountSuffix: string;
+      deleteCta: string;
+      deletingCta: string;
+      confirmDeleteCta: string;
+      cancelCta: string;
+      cleanupExpiredCta: string;
+      cleaningExpiredCta: string;
+      confirmCleanupCta: string;
+      deletedSuccess: string;
+      archivedNotice: string;
+      cleanupResultPrefix: string;
+      cleanupDeletedLabel: string;
+      cleanupArchivedLabel: string;
+      cleanupNothingToDo: string;
+      deleteFailed: string;
+      cleanupFailed: string;
     };
   };
 }

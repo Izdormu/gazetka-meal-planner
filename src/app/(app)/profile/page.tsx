@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { ProfileShell } from "@/components/profile/profile-shell";
+import { isAdminUser } from "@/lib/auth/admin";
 import { getDictionary } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/server";
 import type { UserProfileRow } from "@/types/database";
@@ -14,6 +15,7 @@ export const metadata: Metadata = {
 async function ProfileContent() {
   let userId: string | null = null;
   let userEmail: string | null = null;
+  let isAdmin = false;
   let profile: UserProfileRow | null = null;
 
   const supabase = await createClient();
@@ -25,6 +27,9 @@ async function ProfileContent() {
     if (user) {
       userId = user.id;
       userEmail = user.email ?? null;
+      isAdmin = Boolean(
+        user.email && user.email_confirmed_at && isAdminUser(user.email)
+      );
 
       const { data } = await supabase
         .from("user_profiles")
@@ -40,6 +45,7 @@ async function ProfileContent() {
     <ProfileShell
       userId={userId}
       userEmail={userEmail}
+      isAdmin={isAdmin}
       initialProfile={profile}
     />
   );

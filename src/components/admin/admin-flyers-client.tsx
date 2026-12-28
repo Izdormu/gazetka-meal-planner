@@ -2,9 +2,11 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  CalendarRange,
   CheckCircle2,
   FileText,
   Image as ImageIcon,
@@ -25,6 +27,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { ManagedFlyerSummary } from "@/lib/flyers/lifecycle";
 import {
   ALLOWED_FLYER_ACCEPT,
   type FlyerFileValidationErrorCode,
@@ -34,7 +37,7 @@ import {
 import { getDictionary } from "@/lib/i18n";
 import { type ParsedDeal, PublishFlyerRequestSchema } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
-import type { StoreSlug } from "@/types/database";
+import type { FlyerRow, StoreSlug } from "@/types/database";
 
 const dict = getDictionary("pl");
 
@@ -56,6 +59,8 @@ interface AdminFlyersClientProps {
   adminEmail: string;
   defaultValidFrom: string;
   defaultValidTo: string;
+  todayIso: string;
+  initialFlyers: ManagedFlyerSummary[];
 }
 
 function toEditableRow(deal: ParsedDeal, key: string): EditableDealRow {
@@ -125,7 +130,10 @@ export function AdminFlyersClient({
   adminEmail,
   defaultValidFrom,
   defaultValidTo,
+  todayIso,
+  initialFlyers,
 }: AdminFlyersClientProps) {
+  const router = useRouter();
   const rowCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -134,6 +142,12 @@ export function AdminFlyersClient({
   const [validTo, setValidTo] = useState(defaultValidTo);
   const [files, setFiles] = useState<File[]>([]);
   const [rows, setRows] = useState<EditableDealRow[]>([]);
+  const [flyers, setFlyers] = useState<ManagedFlyerSummary[]>(initialFlyers);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingFlyerId, setDeletingFlyerId] = useState<string | null>(null);
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const [isCleaningExpired, setIsCleaningExpired] = useState(false);
+  const [listNotice, setListNotice] = useState<string | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -287,7 +301,7 @@ export function AdminFlyersClient({
       });
 
       const payload = (await response.json().catch(() => null)) as {
-        flyer?: { id: string };
+        flyer?: FlyerRow;
         insertedCount?: number;
         error?: string;
       } | null;
@@ -299,16 +313,137 @@ export function AdminFlyersClient({
         return;
       }
 
+      const insertedCount =
+        payload.insertedCount ?? validated.data.deals.length;
+      const createdFlyer: ManagedFlyerSummary = {
+        id: payload.flyer.id,
+        store: payload.flyer.store,
+        valid_from: payload.flyer.valid_from,
+        valid_to: payload.flyer.valid_to,
+        status: payload.flyer.status,
+        created_at: payload.flyer.created_at,
+        deals_count: insertedCount,
+        is_expired: payload.flyer.valid_to < todayIso,
+      };
+
+      setFlyers((prev) =>
+        [createdFlyer, ...prev].sort((a, b) =>
+          b.valid_to.localeCompare(a.valid_to)
+        )
+      );
       setPublishResult({
         flyerId: payload.flyer.id,
-        insertedCount: payload.insertedCount ?? validated.data.deals.length,
+        insertedCount,
       });
+      router.refresh();
     } catch {
       setErrorMessage(dict.adminFlyers.errors.publishFailed);
     } finally {
       setIsPublishing(false);
     }
   }
+
+  async function handleDeleteFlyer(flyerId: string) {
+    setErrorMessage(null);
+    setListNotice(null);
+    setDeletingFlyerId(flyerId);
+
+    try {
+      const response = await fetch(`/api/flyers/${flyerId}`, {
+        method: "DELETE",
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        action?: "deleted" | "archived";
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.action) {
+        setErrorMessage(
+          payload?.error || dict.adminFlyers.list.deleteFailed
+        );
+        return;
+      }
+
+      if (payload.action === "deleted") {
+        setFlyers((prev) => prev.filter((item) => item.id !== flyerId));
+        setListNotice(dict.adminFlyers.list.deletedSuccess);
+      } else {
+        setFlyers((prev) =>
+          prev.map((item) =>
+            item.id === flyerId ? { ...item, status: "archived" } : item
+          )
+        );
+        setListNotice(dict.adminFlyers.list.archivedNotice);
+      }
+
+      setConfirmDeleteId(null);
+      router.refresh();
+    } catch {
+      setErrorMessage(dict.adminFlyers.list.deleteFailed);
+    } finally {
+      setDeletingFlyerId(null);
+    }
+  }
+
+  async function handleCleanupExpired() {
+    setErrorMessage(null);
+    setListNotice(null);
+    setIsCleaningExpired(true);
+
+    try {
+      const response = await fetch("/api/flyers/cleanup-expired", {
+        method: "POST",
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        deletedCount?: number;
+        archivedCount?: number;
+        deletedIds?: string[];
+        archivedIds?: string[];
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload) {
+        setErrorMessage(
+          payload?.error || dict.adminFlyers.list.cleanupFailed
+        );
+        return;
+      }
+
+      const deletedSet = new Set(payload.deletedIds ?? []);
+      const archivedSet = new Set(payload.archivedIds ?? []);
+
+      setFlyers((prev) =>
+        prev
+          .filter((item) => !deletedSet.has(item.id))
+          .map((item) =>
+            archivedSet.has(item.id) ? { ...item, status: "archived" } : item
+          )
+      );
+
+      const deletedCount = payload.deletedCount ?? 0;
+      const archivedCount = payload.archivedCount ?? 0;
+
+      if (deletedCount === 0 && archivedCount === 0) {
+        setListNotice(dict.adminFlyers.list.cleanupNothingToDo);
+      } else {
+        setListNotice(
+          `${dict.adminFlyers.list.cleanupResultPrefix}: ${dict.adminFlyers.list.cleanupDeletedLabel} ${deletedCount}, ${dict.adminFlyers.list.cleanupArchivedLabel} ${archivedCount}.`
+        );
+      }
+
+      setConfirmCleanup(false);
+      router.refresh();
+    } catch {
+      setErrorMessage(dict.adminFlyers.list.cleanupFailed);
+    } finally {
+      setIsCleaningExpired(false);
+    }
+  }
+
+  const actionableExpiredCount = flyers.filter(
+    (item) => item.is_expired && item.status !== "archived"
+  ).length;
+  const expiredTotalCount = flyers.filter((item) => item.is_expired).length;
 
   function resetForAnotherFlyer() {
     setFiles([]);
@@ -822,6 +957,191 @@ export function AdminFlyersClient({
           </CardContent>
         </Card>
       )}
+
+      {/* Existing flyers management list */}
+      <Card>
+        <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <CalendarRange className="h-4 w-4 text-primary" />
+              <span>
+                {dict.adminFlyers.list.title} ({flyers.length})
+              </span>
+            </CardTitle>
+            <CardDescription className="mt-1">
+              {dict.adminFlyers.list.subtitle}
+            </CardDescription>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {confirmCleanup ? (
+              <>
+                <Button
+                  id="admin-cleanup-confirm-button"
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={isCleaningExpired}
+                  onClick={handleCleanupExpired}
+                >
+                  {isCleaningExpired
+                    ? dict.adminFlyers.list.cleaningExpiredCta
+                    : dict.adminFlyers.list.confirmCleanupCta}
+                </Button>
+                <Button
+                  id="admin-cleanup-cancel-button"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isCleaningExpired}
+                  onClick={() => setConfirmCleanup(false)}
+                >
+                  {dict.adminFlyers.list.cancelCta}
+                </Button>
+              </>
+            ) : (
+              <Button
+                id="admin-cleanup-expired-button"
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={
+                  isCleaningExpired ||
+                  deletingFlyerId !== null ||
+                  actionableExpiredCount === 0
+                }
+                onClick={() => setConfirmCleanup(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>
+                  {dict.adminFlyers.list.cleanupExpiredCta}
+                  {expiredTotalCount > 0 ? ` (${expiredTotalCount})` : ""}
+                </span>
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+
+        <CardContent className="space-y-3">
+          {listNotice && (
+            <p
+              role="status"
+              className="rounded-xl bg-accent px-3.5 py-2.5 text-xs leading-relaxed text-accent-foreground"
+            >
+              {listNotice}
+            </p>
+          )}
+
+          {flyers.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border bg-secondary/40 px-4 py-6 text-center text-sm text-muted-foreground">
+              {dict.adminFlyers.list.empty}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+              {flyers.map((flyer) => {
+                const isConfirming = confirmDeleteId === flyer.id;
+                const isDeleting = deletingFlyerId === flyer.id;
+
+                return (
+                  <li
+                    key={flyer.id}
+                    className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                          <span
+                            className={cn(
+                              "h-2 w-2 rounded-full",
+                              flyer.store === "biedronka"
+                                ? "bg-[#E1251B]"
+                                : "bg-[#0050AA]"
+                            )}
+                          />
+                          {dict.stores[flyer.store]}
+                        </span>
+
+                        {flyer.is_expired ? (
+                          <Badge variant="savings">
+                            {dict.adminFlyers.list.statusExpired}
+                          </Badge>
+                        ) : (
+                          <Badge variant="accent">
+                            {dict.adminFlyers.list.statusActive}
+                          </Badge>
+                        )}
+
+                        {flyer.status === "archived" && (
+                          <Badge variant="secondary">
+                            {dict.adminFlyers.list.statusArchived}
+                          </Badge>
+                        )}
+
+                        {flyer.status === "draft" && (
+                          <Badge variant="outline">
+                            {dict.adminFlyers.list.statusDraft}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="font-mono tabular-nums">
+                          {flyer.valid_from} – {flyer.valid_to}
+                        </span>
+                        <span>·</span>
+                        <span className="font-mono tabular-nums">
+                          {flyer.deals_count}{" "}
+                          {dict.adminFlyers.list.dealsCountSuffix}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2">
+                      {isConfirming ? (
+                        <>
+                          <Button
+                            id={`admin-confirm-delete-${flyer.id}`}
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            disabled={isDeleting}
+                            onClick={() => handleDeleteFlyer(flyer.id)}
+                          >
+                            {isDeleting
+                              ? dict.adminFlyers.list.deletingCta
+                              : dict.adminFlyers.list.confirmDeleteCta}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isDeleting}
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            {dict.adminFlyers.list.cancelCta}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          id={`admin-delete-flyer-${flyer.id}`}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isDeleting || isCleaningExpired}
+                          onClick={() => setConfirmDeleteId(flyer.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>{dict.adminFlyers.list.deleteCta}</span>
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

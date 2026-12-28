@@ -4,12 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   Check,
   Globe,
   LogIn,
   LogOut,
   Minus,
   Plus,
+  ShieldCheck,
   Store,
   UserRound,
   X,
@@ -39,12 +41,14 @@ const STORES: StoreSlug[] = ["biedronka", "lidl"];
 interface ProfileShellProps {
   userId: string | null;
   userEmail: string | null;
+  isAdmin?: boolean;
   initialProfile: UserProfileRow | null;
 }
 
 export function ProfileShell({
   userId,
   userEmail,
+  isAdmin = false,
   initialProfile,
 }: ProfileShellProps) {
   const router = useRouter();
@@ -204,6 +208,35 @@ export function ProfileShell({
           )}
         </CardContent>
       </Card>
+
+      {/* Admin-only navigation entry */}
+      {isAdmin && (
+        <Card className="border-primary/30 bg-accent/40">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                <ShieldCheck className="h-5 w-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <CardTitle>{dict.profile.adminSectionTitle}</CardTitle>
+                <CardDescription>
+                  {dict.profile.adminSectionDescription}
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Link
+              id="profile-admin-flyers-link"
+              href="/admin/flyers"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-[#155738]"
+            >
+              <span>{dict.profile.adminFlyersCta}</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Store & mode preferences */}
       <Card>

@@ -12,6 +12,8 @@ export const plDictionary: Dictionary = {
     shopping: "Koszyk",
     profile: "Profil",
     ariaLabel: "Nawigacja główna",
+    adminFlyers: "Gazetki (Admin)",
+    adminShort: "Admin",
   },
   stores: {
     biedronka: "Biedronka",
@@ -245,6 +247,10 @@ export const plDictionary: Dictionary = {
     savedSuccess: "Preferencje zostały zapisane.",
     savedLocallyHint:
       "Zapisano podgląd preferencji. Pełna synchronizacja z tabelą user_profiles działa po zalogowaniu.",
+    adminSectionTitle: "Panel administratora",
+    adminSectionDescription:
+      "Dodawaj nowe gazetki Biedronki i Lidla oraz zarządzaj aktywnymi i wygasłymi promocjami.",
+    adminFlyersCta: "Gazetki (Admin)",
   },
   auth: {
     backToApp: "Wróć do aplikacji",
@@ -339,6 +345,32 @@ export const plDictionary: Dictionary = {
       validationFailed:
         "Sprawdź zaznaczone pola: nazwa, kategoria, dodatnia waga i nieujemne ceny/makro są wymagane.",
       publishFailed: "Nie udało się opublikować gazetki do bazy Supabase.",
+    },
+    list: {
+      title: "Opublikowane gazetki",
+      subtitle: "Przeglądaj aktualne i wygasłe gazetki w bazie Supabase.",
+      empty: "Brak zapisanych gazetek w bazie.",
+      statusActive: "Aktywna",
+      statusExpired: "Wygasła",
+      statusArchived: "Zarchiwizowana",
+      statusDraft: "Szkic",
+      dealsCountSuffix: "promocji",
+      deleteCta: "Usuń",
+      deletingCta: "Usuwanie...",
+      confirmDeleteCta: "Potwierdź usunięcie",
+      cancelCta: "Anuluj",
+      cleanupExpiredCta: "Usuń wygasłe",
+      cleaningExpiredCta: "Czyszczenie...",
+      confirmCleanupCta: "Potwierdź czyszczenie",
+      deletedSuccess: "Gazetka została usunięta z bazy.",
+      archivedNotice:
+        "Gazetka była używana na listach zakupów użytkowników, więc została zarchiwizowana zamiast usunięcia.",
+      cleanupResultPrefix: "Wyczyszczono wygasłe gazetki",
+      cleanupDeletedLabel: "usunięto",
+      cleanupArchivedLabel: "zarchiwizowano",
+      cleanupNothingToDo: "Brak wygasłych gazetek do wyczyszczenia.",
+      deleteFailed: "Nie udało się usunąć gazetki.",
+      cleanupFailed: "Nie udało się wyczyścić wygasłych gazetek.",
     },
   },
 };
