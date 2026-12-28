@@ -113,6 +113,7 @@ export function PlanGeneratorWizard({
   const [excludedIngredients, setExcludedIngredients] = useState<string[]>(
     initialProfile?.excluded_ingredients ?? []
   );
+  const [includeStaples, setIncludeStaples] = useState<boolean>(false);
   const [newExclusion, setNewExclusion] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -173,16 +174,27 @@ export function PlanGeneratorWizard({
           weekly_budget_pln: parsedBudget,
           mode,
           excluded_ingredients: excludedIngredients,
+          include_staples: includeStaples,
         }),
       });
 
-      const payload = (await response.json().catch(() => null)) as {
-        plan?: MealPlanRow;
-        meals?: MealRow[];
-        shoppingItems?: ShoppingItemRow[];
-        deals?: DealSummary[];
-        error?: string;
-      } | null;
+      const contentType = response.headers.get("content-type") ?? "";
+      const isJson = contentType.includes("application/json");
+      const payload = isJson
+        ? ((await response.json().catch(() => null)) as {
+            plan?: MealPlanRow;
+            meals?: MealRow[];
+            shoppingItems?: ShoppingItemRow[];
+            deals?: DealSummary[];
+            lowDealsWarning?: boolean;
+            error?: string;
+          } | null)
+        : null;
+
+      if (response.status === 504 || response.status === 408) {
+        setErrorMessage(dict.generator.errors.timeout);
+        return;
+      }
 
       if (
         !response.ok ||
@@ -190,6 +202,10 @@ export function PlanGeneratorWizard({
         !payload.meals ||
         !payload.shoppingItems
       ) {
+        if (!response.ok && !payload?.error && response.status >= 500 && !isJson) {
+          setErrorMessage(dict.generator.errors.timeout);
+          return;
+        }
         setErrorMessage(payload?.error || dict.generator.errors.generic);
         return;
       }
@@ -199,6 +215,7 @@ export function PlanGeneratorWizard({
           plan: payload.plan,
           meals: payload.meals,
           shoppingItems: payload.shoppingItems,
+          lowDealsWarning: Boolean(payload.lowDealsWarning),
         },
         payload.deals ?? []
       );
@@ -330,6 +347,58 @@ export function PlanGeneratorWizard({
                   </button>
                 );
               })}
+
+              <div className="mt-2 space-y-2 border-t border-border pt-4">
+                <Label>{dict.generator.staplesSectionTitle}</Label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {[
+                    {
+                      id: "flyer-only",
+                      value: false,
+                      label: dict.generator.staplesOnlyFlyerLabel,
+                      desc: dict.generator.staplesOnlyFlyerDesc,
+                    },
+                    {
+                      id: "with-staples",
+                      value: true,
+                      label: dict.generator.staplesWithBasicsLabel,
+                      desc: dict.generator.staplesWithBasicsDesc,
+                    },
+                  ].map((option) => {
+                    const isSelected = includeStaples === option.value;
+                    return (
+                      <button
+                        key={option.id}
+                        id={`wizard-staples-${option.id}`}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          setIncludeStaples(option.value);
+                          setErrorMessage(null);
+                        }}
+                        className={cn(
+                          "flex flex-col items-start rounded-2xl border p-3 text-left transition-all cursor-pointer",
+                          isSelected
+                            ? "border-primary bg-accent/55 shadow-2xs"
+                            : "border-border bg-card hover:bg-secondary/50"
+                        )}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground">
+                            {option.label}
+                          </span>
+                          {isSelected && (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                          {option.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
@@ -583,6 +652,11 @@ export function PlanGeneratorWizard({
                     {householdSize} {dict.profile.householdUnit}
                   </Badge>
                   <Badge variant="accent">{dict.modes[mode].label}</Badge>
+                  {includeStaples && (
+                    <Badge variant="secondary">
+                      {dict.generator.staplesSummaryBadge}
+                    </Badge>
+                  )}
                   {weeklyBudget.trim() !== "" && (
                     <Badge variant="savings">
                       ≤ {weeklyBudget} {dict.shopping.currency}

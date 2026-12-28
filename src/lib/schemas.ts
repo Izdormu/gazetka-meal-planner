@@ -85,21 +85,33 @@ export const RecipeStepSchema = z.object({
 });
 
 /**
- * Enforces Core Product Rule #1 (100% Flyer-Driven):
- * Every meal ingredient must reference an active flyer deal_id OR one of the
- * four allowed basic pantry staples (salt, pepper, oil, water).
+ * Enforces Core Product Rule #1 (100% Flyer-Driven by default, or optional
+ * static basic store staples when include_staples is enabled):
+ * Every meal ingredient must reference EXACTLY ONE of:
+ * - an active flyer deal_id,
+ * - one of the four allowed basic pantry staples (salt, pepper, oil, water), or
+ * - an allowed static store staple_id (only permitted when include_staples=true).
  */
 export const IngredientUsedSchema = z
   .object({
     deal_id: z.string().uuid().nullable(),
     pantry_staple: PantryStapleSchema.nullable().optional(),
+    staple_id: z.string().trim().min(1).nullable().optional(),
     name: z.string().trim().min(1),
     amount_g: z.number().positive(),
   })
-  .refine((item) => Boolean(item.deal_id) !== Boolean(item.pantry_staple), {
-    message:
-      "Ingredient must reference either a valid flyer deal_id or a basic pantry staple.",
-  });
+  .refine(
+    (item) =>
+      [
+        Boolean(item.deal_id),
+        Boolean(item.pantry_staple),
+        Boolean(item.staple_id),
+      ].filter(Boolean).length === 1,
+    {
+      message:
+        "Ingredient must reference exactly one of deal_id, pantry_staple, or staple_id.",
+    }
+  );
 
 export const GeneratedMealSchema = z.object({
   day_number: z.number().int().min(1).max(7),
@@ -131,6 +143,7 @@ export const GeneratePlanRequestSchema = z.object({
     .array(z.string().trim().min(1).max(60))
     .max(30)
     .default([]),
+  include_staples: z.boolean().default(false),
 });
 
 export const MagicLinkFormSchema = z.object({

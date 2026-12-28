@@ -11,11 +11,12 @@
 | **#5** | `97fa348` | Sprint 3 — Universal Meal Plan Generator (`POST /api/generate-plan`), 4-step wizard, plan view & `005_expand_meal_plan_modes.sql` | Done |
 | **#6** | `7d9b89a` | Sprint 3.5a — Admin-only navigation links, flyer list (`Aktywna`/`Wygasła`), safe delete/archive APIs & daily Vercel Cron | Done |
 | **#7** | `3b62d97` | Sprint 3.5b — Whole PDF (up to 40 MB via Supabase Storage) & PDF URL import via Gemini Files API, date presets & mobile cards | Done |
-| **#8** | *(pending)* | Sprint 3.6 — Private `ai_usage_logs` (`006_ai_usage_logs.sql`), non-blocking token logger, Free-Tier quota tracker & `/admin/usage` | Done |
+| **#8** | `e0804f1` | Sprint 3.6 — Private `ai_usage_logs` (`006_ai_usage_logs.sql`), non-blocking token logger, Free-Tier quota tracker & `/admin/usage` | Done |
+| **#9a** | *(pending)* | Pre-Sprint 4 Fix — `thinkingBudget: 0` (504 timeout fix), AirFryer prompt refinement, optional store staples (`007_shopping_items_staples.sql`) & low-deals guard | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#8)
+## Summary of Latest Steps (#5–#9a)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -33,16 +34,22 @@
 - Upgraded `POST /api/parse-flyer` (`maxDuration = 60`, `getGeminiModel()`) to parse PDFs via `@google/genai` Files API with non-food-page skipping prompt and `finally` cleanup of both Gemini file and Supabase Storage object (image upload fallback preserved).
 - Added date presets (`Pon–Śr`, `Czw–Sob`, `Pon–Sob`), 3-mode import tabs, and responsive mobile deal cards (`< md`) on `/admin/flyers`.
 
-### Крок #8 — Sprint 3.6: Admin AI Token Usage & User Analytics
+### Крок #8 (`e0804f1`) — Sprint 3.6: Admin AI Token Usage & User Analytics
 - Created & applied `supabase/migrations/006_ai_usage_logs.sql` (private table, RLS enabled, `service_role` only, indexes on `(created_at DESC)` and `(user_id, created_at DESC)`).
 - Added optional `GEMINI_FREE_DAILY_REQUEST_LIMIT=250` and `GEMINI_FREE_DAILY_TOKEN_LIMIT=1000000` to `.env.example`.
 - Created non-blocking `logAiUsage()` (`src/lib/ai-usage.ts`) and hooked it into `POST /api/parse-flyer` (`parse_flyer`) and `POST /api/generate-plan` (`generate_plan`).
 - Added `src/lib/admin/usage.ts`, `GET /api/admin/usage?period=today|7d|30d|all&sort=tokens_desc|tokens_asc|requests_desc|recent`, shared `AdminNavTabs` (`Gazetki` | `Użytkownicy i tokeny`), and `/admin/usage` with quota progress bars, period chips, sort selector, mobile cards (`< md`), and desktop sortable table (`md+`).
 
+### Крок #9a — Pre-Sprint 4 Fix: Thinking Budget, Optional Store Staples & Low-Deals Guard
+- Applied non-destructive `supabase/migrations/007_shopping_items_staples.sql` on live Supabase (`deal_id` nullable, added `staple_id`, `custom_name`, `custom_package_weight_g`, `estimated_price_pln`, CHECK constraint, and partial unique index).
+- Added `src/lib/store-staples.ts` with 16 everyday Polish grocery staples (whole-package weights & PLN estimates) filtered by exclusions and `lactose_free` mode.
+- Updated `POST /api/generate-plan` with `thinkingConfig: { thinkingBudget: 0 }`, refined `airfryer_15m` prompt (thin-sliced/diced cuts + quick cold breakfasts), optional `include_staples` mode, low-deals guard (`< 5` deals & `!include_staples` → `400`), and soft warning (`5–15` deals → `lowDealsWarning: true`).
+- Updated `plan-generator-wizard.tsx` (Step 1 toggle, Step 4 summary badge, explicit HTTP 504/timeout message), `plan-viewer.tsx` (warning banner + **`Poza gazetką (est.)`** badge), `src/app/(app)/plan/page.tsx` (`deal_id` null guard), `schemas.ts`, `meal-plan-calculator.ts`, `database.ts`, and Polish i18n.
+
 ---
 
 ## Manual Setup & Next Checks
-1. Add **`CRON_SECRET`** (random string) in **Vercel Project Settings → Environment Variables** (`Production`) for `GET /api/cron/cleanup-flyers`.
-2. Optionally set **`GEMINI_FREE_DAILY_REQUEST_LIMIT`** and **`GEMINI_FREE_DAILY_TOKEN_LIMIT`** in Vercel to match your Google AI Studio free-tier dashboard limits.
-3. Open `/admin/usage` to verify quota progress bars and user analytics after running a flyer parse or meal plan generation.
-4. **Next sprint candidate (Крок #9 / Sprint 4):** Live `shopping_items` checklist on `/shopping`, Smart Swap, and per-user daily rate limiting on `/api/generate-plan`.
+1. Test **`airfryer_15m`** on the current 12-deal Biedronka flyer in both modes (*Tylko z gazetki* and *Gazetka + podstawowe produkty*) and verify completion well under 60s and lower token burn in `/admin/usage`.
+2. Add **`CRON_SECRET`** (random string) in **Vercel Project Settings → Environment Variables** (`Production`) for `GET /api/cron/cleanup-flyers`.
+3. Optionally set **`GEMINI_FREE_DAILY_REQUEST_LIMIT`** and **`GEMINI_FREE_DAILY_TOKEN_LIMIT`** in Vercel to match your Google AI Studio free-tier dashboard limits.
+4. **Next sprint candidate (Крок #9b / Sprint 4):** Live `shopping_items` checklist on `/shopping` (supporting both flyer deals and `staple_id` estimated items), Smart Swap, and per-user daily rate limiting on `/api/generate-plan`.

@@ -38,9 +38,10 @@ export type RecipeStep = {
 };
 
 export type IngredientUsed = {
-  /** References deals.id when sourced from an active flyer; null only for basic pantry staples. */
+  /** References deals.id when sourced from an active flyer; null for basic pantry or store staples. */
   deal_id: string | null;
   pantry_staple?: PantryStaple;
+  staple_id?: string | null;
   name: string;
   amount_g: number;
 };
@@ -106,7 +107,11 @@ export type MealRow = {
 export type ShoppingItemRow = {
   id: string;
   plan_id: string;
-  deal_id: string;
+  deal_id: string | null;
+  staple_id: string | null;
+  custom_name: string | null;
+  custom_package_weight_g: number | null;
+  estimated_price_pln: number | null;
   packages_count: number;
   aisle_category: string;
   is_bought: boolean;
@@ -281,7 +286,11 @@ export type Database = {
         Insert: {
           id?: string;
           plan_id: string;
-          deal_id: string;
+          deal_id?: string | null;
+          staple_id?: string | null;
+          custom_name?: string | null;
+          custom_package_weight_g?: number | null;
+          estimated_price_pln?: number | null;
           packages_count?: number;
           aisle_category: string;
           is_bought?: boolean;
@@ -291,7 +300,11 @@ export type Database = {
         Update: {
           id?: string;
           plan_id?: string;
-          deal_id?: string;
+          deal_id?: string | null;
+          staple_id?: string | null;
+          custom_name?: string | null;
+          custom_package_weight_g?: number | null;
+          estimated_price_pln?: number | null;
           packages_count?: number;
           aisle_category?: string;
           is_bought?: boolean;

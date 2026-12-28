@@ -64,6 +64,12 @@ export interface Dictionary {
     quickAllergensLabel: string;
     quickAllergens: readonly string[];
     summaryTitle: string;
+    staplesSectionTitle: string;
+    staplesOnlyFlyerLabel: string;
+    staplesOnlyFlyerDesc: string;
+    staplesWithBasicsLabel: string;
+    staplesWithBasicsDesc: string;
+    staplesSummaryBadge: string;
     backCta: string;
     nextCta: string;
     generateCta: string;
@@ -76,6 +82,8 @@ export interface Dictionary {
       invalidRequest: string;
       noActiveFlyers: string;
       noMatchingDeals: string;
+      tooFewDeals: string;
+      timeout: string;
       aiUnconfigured: string;
       aiFailed: string;
       invalidAiOutput: string;
@@ -94,6 +102,8 @@ export interface Dictionary {
     servingsMacrosHint: string;
     ingredientsTitle: string;
     pantryBadge: string;
+    offFlyerStapleBadge: string;
+    lowDealsWarning: string;
     showStepsCta: string;
     hideStepsCta: string;
     disclaimer: string;

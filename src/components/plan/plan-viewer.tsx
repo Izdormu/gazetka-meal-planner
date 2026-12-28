@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/card";
 import { getDictionary } from "@/lib/i18n";
 import { normalizePlanMode } from "@/lib/modes";
+import { getStoreStapleById } from "@/lib/store-staples";
 import { cn } from "@/lib/utils";
 import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
 
@@ -180,6 +181,17 @@ export function PlanViewer({
         </Card>
       </div>
 
+      {/* Low-deals soft warning banner */}
+      {activeBundle.lowDealsWarning && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>{dict.planView.lowDealsWarning}</span>
+        </div>
+      )}
+
       {/* Go to shopping link */}
       <Link
         id="plan-go-to-shopping-link"
@@ -298,6 +310,10 @@ export function PlanViewer({
                         const linkedDeal = ingredient.deal_id
                           ? dealsById[ingredient.deal_id]
                           : undefined;
+                        const linkedStaple =
+                          !linkedDeal && ingredient.staple_id
+                            ? getStoreStapleById(ingredient.staple_id)
+                            : undefined;
 
                         return (
                           <li
@@ -306,7 +322,11 @@ export function PlanViewer({
                           >
                             <div className="min-w-0 flex-1">
                               <span className="font-medium text-foreground">
-                                {linkedDeal ? linkedDeal.name : ingredient.name}
+                                {linkedDeal
+                                  ? linkedDeal.name
+                                  : linkedStaple
+                                    ? linkedStaple.name
+                                    : ingredient.name}
                               </span>
                               <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                                 {linkedDeal ? (
@@ -328,6 +348,22 @@ export function PlanViewer({
                                       {dict.shopping.currency} /{" "}
                                       {linkedDeal.package_weight_g} g
                                     </span>
+                                  </>
+                                ) : ingredient.staple_id ? (
+                                  <>
+                                    <Badge
+                                      variant="outline"
+                                      className="border-amber-500/40 bg-amber-500/10 px-2 py-0 text-[10px] text-amber-800 dark:text-amber-200"
+                                    >
+                                      {dict.planView.offFlyerStapleBadge}
+                                    </Badge>
+                                    {linkedStaple && (
+                                      <span className="font-mono">
+                                        ~{formatPln(linkedStaple.estimated_price_pln)}{" "}
+                                        {dict.shopping.currency} /{" "}
+                                        {linkedStaple.package_weight_g} g
+                                      </span>
+                                    )}
                                   </>
                                 ) : (
                                   <Badge

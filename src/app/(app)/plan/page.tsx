@@ -106,7 +106,9 @@ async function PlanContent() {
           const list = shoppingByPlan.get(item.plan_id) ?? [];
           list.push(item);
           shoppingByPlan.set(item.plan_id, list);
-          referencedDealIds.add(item.deal_id);
+          if (item.deal_id) {
+            referencedDealIds.add(item.deal_id);
+          }
         }
 
         if (referencedDealIds.size > 0) {

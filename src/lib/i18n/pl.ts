@@ -118,6 +118,14 @@ export const plDictionary: Dictionary = {
     quickAllergensLabel: "Szybki wybór",
     quickAllergens: ["laktoza", "gluten", "orzechy", "ryby", "soja", "jaja"],
     summaryTitle: "Podsumowanie planu",
+    staplesSectionTitle: "Zakres produktów",
+    staplesOnlyFlyerLabel: "Tylko z gazetki",
+    staplesOnlyFlyerDesc:
+      "100% promocje z wybranej gazetki (+ sól, pieprz, olej, woda).",
+    staplesWithBasicsLabel: "Gazetka + podstawowe produkty",
+    staplesWithBasicsDesc:
+      "Dodatkowo bazowe produkty ze sklepu (ryż, jajka, makaron, ziemniaki, jogurt) w szacowanych cenach.",
+    staplesSummaryBadge: "+ podstawowe produkty",
     backCta: "Wstecz",
     nextCta: "Dalej",
     generateCta: "Wygeneruj plan z gazetki",
@@ -133,6 +141,10 @@ export const plDictionary: Dictionary = {
         "Brak aktywnych gazetek na dziś dla wybranego sklepu. Dodaj i opublikuj gazetkę w panelu /admin/flyers.",
       noMatchingDeals:
         "Po zastosowaniu wykluczeń nie zostały żadne produkty promocyjne. Zmień sklep lub usuń część wykluczeń.",
+      tooFewDeals:
+        "W wybranej gazetce jest zbyt mało produktów (mniej niż 5), aby ułożyć pełny jadłospis. Włącz opcję „Gazetka + podstawowe produkty” lub przełącz sklep na „Mix (Biedronka + Lidl)”.",
+      timeout:
+        "Generowanie planu przekroczyło limit czasu serwera (504). Spróbuj ponownie — przy małej gazetce pomóż modelowi, włączając podstawowe produkty lub wybierając mniej dni.",
       aiUnconfigured:
         "Brak konfiguracji GEMINI_API_KEY po stronie serwera. Skontaktuj się z administratorem.",
       aiFailed:
@@ -155,6 +167,9 @@ export const plDictionary: Dictionary = {
     servingsMacrosHint: "Makro na 1 porcję",
     ingredientsTitle: "Składniki z gazetki",
     pantryBadge: "Baza kuchenna",
+    offFlyerStapleBadge: "Poza gazetką (est.)",
+    lowDealsWarning:
+      "W tej gazetce jest mało produktów — menu może się częściej powtarzać. Spróbuj trybu Mix lub włącz podstawowe produkty.",
     showStepsCta: "Pokaż przepis",
     hideStepsCta: "Ukryj przepis",
     disclaimer:

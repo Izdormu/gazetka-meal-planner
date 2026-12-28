@@ -8,6 +8,7 @@ import {
   GeneratedPlanOutputSchema,
   GeneratePlanRequestSchema,
 } from "@/lib/schemas";
+import { getAvailableStoreStaples } from "@/lib/store-staples";
 import { createClient } from "@/lib/supabase/server";
 import type { DealSummary } from "@/types/plan-view";
 import type {
@@ -24,7 +25,7 @@ const MODE_INSTRUCTIONS: Record<PlanMode, string> = {
   high_protein:
     "Prioritize high-protein meals (aim for >= 30g protein per serving where flyer deals allow) using meats, fish, eggs, dairy, and legumes.",
   airfryer_15m:
-    "Every meal MUST be fast and suitable for an AirFryer (or no-cook for breakfast), with prep_time_min <= 15.",
+    "Every meal MUST have prep_time_min <= 15. For lunches and dinners, use AirFryer-friendly recipes with thin-sliced, diced, or bite-sized portions of raw meat/poultry/vegetables so they cook thoroughly in 10–15 min. For breakfasts and light meals, quick cold/no-cook options (e.g., sandwiches, yogurt with fruit, cottage cheese bowls) are explicitly encouraged.",
   budget:
     "Minimize total receipt cost by selecting the cheapest calorie/nutrient-dense deals and aggressively reusing the same packages.",
   student:
@@ -67,6 +68,7 @@ const GENERATED_PLAN_JSON_SCHEMA = {
               type: "object",
               properties: {
                 deal_id: { type: ["string", "null"] },
+                staple_id: { type: ["string", "null"] },
                 pantry_staple: {
                   type: ["string", "null"],
                   enum: ["salt", "pepper", "oil", "water", null],
@@ -74,7 +76,13 @@ const GENERATED_PLAN_JSON_SCHEMA = {
                 name: { type: "string" },
                 amount_g: { type: "number" },
               },
-              required: ["deal_id", "pantry_staple", "name", "amount_g"],
+              required: [
+                "deal_id",
+                "staple_id",
+                "pantry_staple",
+                "name",
+                "amount_g",
+              ],
             },
           },
           macros: {
@@ -160,6 +168,7 @@ export async function POST(request: Request) {
     weekly_budget_pln,
     mode,
     excluded_ingredients,
+    include_staples,
   } = parsedRequest.data;
 
   const targetStores: StoreSlug[] =
@@ -227,6 +236,16 @@ export async function POST(request: Request) {
     );
   }
 
+  if (availableDeals.length < 5 && !include_staples) {
+    return NextResponse.json(
+      { error: dict.generator.errors.tooFewDeals },
+      { status: 400 }
+    );
+  }
+
+  const lowDealsWarning =
+    availableDeals.length >= 5 && availableDeals.length <= 15;
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return NextResponse.json(
@@ -248,6 +267,22 @@ export async function POST(request: Request) {
     macros_per_100g: deal.macros_per_100g,
   }));
 
+  const availableStaples = include_staples
+    ? getAvailableStoreStaples(normalizedExclusions, mode)
+    : [];
+  const staplesById = include_staples
+    ? new Map(availableStaples.map((staple) => [staple.id, staple]))
+    : undefined;
+
+  const staplesCatalog = availableStaples.map((staple) => ({
+    id: staple.id,
+    name: staple.name,
+    category: staple.category,
+    package_weight_g: staple.package_weight_g,
+    estimated_price_pln: staple.estimated_price_pln,
+    macros_per_100g: staple.macros_per_100g,
+  }));
+
   const budgetConstraint =
     weekly_budget_pln !== null
       ? `Target total whole-package receipt <= ${weekly_budget_pln.toFixed(2)} PLN (best effort while keeping meals complete).`
@@ -258,7 +293,17 @@ export async function POST(request: Request) {
       ? `Strictly avoid these excluded ingredients/allergens: ${normalizedExclusions.join(", ")}.`
       : "No extra user exclusions beyond the mode rules.";
 
-  const prompt = [
+  const sourceRules = include_staples
+    ? [
+        "1. ANCHOR ON FLYER DEALS + OPTIONAL STORE STAPLES: Anchor main proteins, produce, and featured items on `ACTIVE_DEALS` (set `deal_id` to exact id from ACTIVE_DEALS, `staple_id` to null, `pantry_staple` to null). You MAY also use supporting items from `OPTIONAL_STORE_STAPLES` below (set `staple_id` to exact id from OPTIONAL_STORE_STAPLES, `deal_id` to null, `pantry_staple` to null). NEVER invent ingredients outside these lists.",
+        "2. BASIC PANTRY STAPLES ONLY: Outside ACTIVE_DEALS and OPTIONAL_STORE_STAPLES, you may ONLY use `salt`, `pepper`, `oil`, or `water`. For those, set `deal_id` to null, `staple_id` to null, and `pantry_staple` to one of those exact strings.",
+      ]
+    : [
+        "1. 100% FLYER-DRIVEN: Every non-pantry ingredient MUST use an exact `id` from ACTIVE_DEALS below as `deal_id` (and set `staple_id` and `pantry_staple` to null). `staple_id` MUST ALWAYS be null. NEVER invent ingredients outside ACTIVE_DEALS.",
+        "2. BASIC PANTRY STAPLES ONLY: Outside ACTIVE_DEALS, you may ONLY use `salt`, `pepper`, `oil`, or `water`. For those, set `deal_id` to null, `staple_id` to null, and `pantry_staple` to one of those exact strings.",
+      ];
+
+  const promptParts = [
     "You are an expert Polish meal planner and Zero Waste grocery optimizer.",
     `Generate a ${days_count}-day meal plan with 3 meals per day (breakfast, lunch, dinner) for ${household_size} person(s).`,
     `Mode: ${mode}. ${MODE_INSTRUCTIONS[mode]}`,
@@ -266,9 +311,8 @@ export async function POST(request: Request) {
     exclusionsConstraint,
     "",
     "STRICT RULES (MUST OBEY 100%):",
-    "1. 100% FLYER-DRIVEN: Every non-pantry ingredient MUST use an exact `id` from ACTIVE_DEALS below as `deal_id` (and set `pantry_staple` to null). NEVER invent ingredients outside ACTIVE_DEALS.",
-    "2. BASIC PANTRY STAPLES ONLY: Outside ACTIVE_DEALS, you may ONLY use `salt`, `pepper`, `oil`, or `water`. For those, set `deal_id` to null and `pantry_staple` to one of those exact strings.",
-    "3. ZERO WASTE: Reuse opened packages across multiple meals and days so the sum of `amount_g` per `deal_id` aligns closely with multiples of `package_weight_g`.",
+    ...sourceRules,
+    "3. ZERO WASTE: Reuse opened packages across multiple meals and days so the sum of `amount_g` per `deal_id` (or `staple_id`) aligns closely with multiples of `package_weight_g`.",
     `4. QUANTITIES & MACROS: Set \`amount_g\` as the TOTAL grams needed for all ${household_size} person(s) for that meal. Set \`macros\` (\`kcal\`, \`protein_g\`, \`carbs_g\`, \`fat_g\`) per ONE serving.`,
     `5. Return exactly ${days_count * 3} meals covering day_number 1..${days_count} with meal_type breakfast, lunch, and dinner on each day.`,
     "6. LANGUAGE: Write every `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise and practical (2–5 steps per meal).",
@@ -276,7 +320,17 @@ export async function POST(request: Request) {
     "",
     "ACTIVE_DEALS:",
     JSON.stringify(dealsCatalog),
-  ].join("\n");
+  ];
+
+  if (include_staples && staplesCatalog.length > 0) {
+    promptParts.push(
+      "",
+      "OPTIONAL_STORE_STAPLES:",
+      JSON.stringify(staplesCatalog)
+    );
+  }
+
+  const prompt = promptParts.join("\n");
 
   let decoded: unknown;
   try {
@@ -289,6 +343,9 @@ export async function POST(request: Request) {
         temperature: 0.25,
         responseMimeType: "application/json",
         responseJsonSchema: GENERATED_PLAN_JSON_SCHEMA,
+        thinkingConfig: {
+          thinkingBudget: 0,
+        },
       },
     });
 
@@ -339,7 +396,11 @@ export async function POST(request: Request) {
   }
 
   const dealsById = new Map(availableDeals.map((deal) => [deal.id, deal]));
-  const calculation = calculateWholePackageShopping(filteredMeals, dealsById);
+  const calculation = calculateWholePackageShopping(
+    filteredMeals,
+    dealsById,
+    staplesById
+  );
 
   if (!calculation.ok) {
     console.error("[generate-plan] Flyer enforcement failed:", calculation);
@@ -375,6 +436,7 @@ export async function POST(request: Request) {
       (item) => ({
         deal_id: item.deal_id,
         ...(item.pantry_staple ? { pantry_staple: item.pantry_staple } : {}),
+        ...(item.staple_id ? { staple_id: item.staple_id } : {}),
         name: item.name,
         amount_g: item.amount_g,
       })
@@ -409,6 +471,10 @@ export async function POST(request: Request) {
   const shoppingPayload = calculation.shoppingItems.map((item) => ({
     plan_id: createdPlan.id,
     deal_id: item.deal_id,
+    staple_id: item.staple_id,
+    custom_name: item.custom_name,
+    custom_package_weight_g: item.custom_package_weight_g,
+    estimated_price_pln: item.estimated_price_pln,
     packages_count: item.packages_count,
     aisle_category: item.aisle_category,
     is_bought: false,
@@ -432,6 +498,7 @@ export async function POST(request: Request) {
 
   const usedDealSummaries: DealSummary[] = calculation.shoppingItems
     .map((item) => {
+      if (!item.deal_id) return null;
       const deal = dealsById.get(item.deal_id);
       if (!deal) return null;
       return {
@@ -456,6 +523,8 @@ export async function POST(request: Request) {
       meals: insertedMeals,
       shoppingItems: insertedShoppingItems,
       deals: usedDealSummaries,
+      lowDealsWarning,
+      activeDealsCount: availableDeals.length,
     },
     { status: 201 }
   );

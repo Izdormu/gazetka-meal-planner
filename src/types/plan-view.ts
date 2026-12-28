@@ -22,4 +22,5 @@ export type SavedPlanBundle = {
   plan: MealPlanRow;
   meals: MealRow[];
   shoppingItems: ShoppingItemRow[];
+  lowDealsWarning?: boolean;
 };
