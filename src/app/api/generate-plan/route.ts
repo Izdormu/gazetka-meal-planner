@@ -1,0 +1,453 @@
+import { NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
+import { getGeminiModel } from "@/lib/ai/gemini";
+import { getDictionary } from "@/lib/i18n";
+import { calculateWholePackageShopping } from "@/lib/meal-plan-calculator";
+import {
+  GeneratedPlanOutputSchema,
+  GeneratePlanRequestSchema,
+} from "@/lib/schemas";
+import { createClient } from "@/lib/supabase/server";
+import type { DealSummary } from "@/types/plan-view";
+import type {
+  IngredientUsed,
+  PlanMode,
+  StoreSlug,
+} from "@/types/database";
+
+export const maxDuration = 60;
+
+const dict = getDictionary("pl");
+
+const MODE_INSTRUCTIONS: Record<PlanMode, string> = {
+  high_protein:
+    "Prioritize high-protein meals (aim for >= 30g protein per serving where flyer deals allow) using meats, fish, eggs, dairy, and legumes.",
+  airfryer_15m:
+    "Every meal MUST be fast and suitable for an AirFryer (or no-cook for breakfast), with prep_time_min <= 15.",
+  budget:
+    "Minimize total receipt cost by selecting the cheapest calorie/nutrient-dense deals and aggressively reusing the same packages.",
+  student:
+    "Keep recipes extremely simple (max 3-4 short steps), minimal equipment (one pan/pot or no-cook), low cost, and quick prep.",
+  vege:
+    "STRICTLY vegetarian: NEVER use meat, poultry, or fish deals. Use vegetables, dairy, eggs, grains, and legumes only.",
+  lactose_free:
+    "STRICTLY lactose-free: avoid milk, cream, standard yogurt, soft cheeses, and lactose-containing dairy unless explicitly labeled lactose-free ('bez laktozy').",
+};
+
+const GENERATED_PLAN_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    meals: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          day_number: { type: "integer" },
+          meal_type: {
+            type: "string",
+            enum: ["breakfast", "lunch", "dinner", "snack"],
+          },
+          title: { type: "string" },
+          prep_time_min: { type: "integer" },
+          recipe_steps: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                step_number: { type: "integer" },
+                instruction: { type: "string" },
+              },
+              required: ["step_number", "instruction"],
+            },
+          },
+          ingredients_used: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                deal_id: { type: ["string", "null"] },
+                pantry_staple: {
+                  type: ["string", "null"],
+                  enum: ["salt", "pepper", "oil", "water", null],
+                },
+                name: { type: "string" },
+                amount_g: { type: "number" },
+              },
+              required: ["deal_id", "pantry_staple", "name", "amount_g"],
+            },
+          },
+          macros: {
+            type: "object",
+            properties: {
+              kcal: { type: "number" },
+              protein_g: { type: "number" },
+              carbs_g: { type: "number" },
+              fat_g: { type: "number" },
+            },
+            required: ["kcal", "protein_g", "carbs_g", "fat_g"],
+          },
+        },
+        required: [
+          "day_number",
+          "meal_type",
+          "title",
+          "prep_time_min",
+          "recipe_steps",
+          "ingredients_used",
+          "macros",
+        ],
+      },
+    },
+  },
+  required: ["meals"],
+} as const;
+
+function getWarsawTodayIso(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export async function POST(request: Request) {
+  const supabase = await createClient();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: dict.generator.errors.generic },
+      { status: 503 }
+    );
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return NextResponse.json(
+      { error: dict.generator.errors.unauthorized },
+      { status: 401 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: dict.generator.errors.invalidRequest },
+      { status: 400 }
+    );
+  }
+
+  const parsedRequest = GeneratePlanRequestSchema.safeParse(body);
+  if (!parsedRequest.success) {
+    return NextResponse.json(
+      {
+        error: dict.generator.errors.invalidRequest,
+        issues: parsedRequest.error.flatten(),
+      },
+      { status: 400 }
+    );
+  }
+
+  const {
+    store,
+    days_count,
+    household_size,
+    weekly_budget_pln,
+    mode,
+    excluded_ingredients,
+  } = parsedRequest.data;
+
+  const targetStores: StoreSlug[] =
+    store === "mix" ? ["biedronka", "lidl"] : [store];
+  const today = getWarsawTodayIso();
+
+  const { data: activeFlyers, error: flyersError } = await supabase
+    .from("flyers")
+    .select("id, store")
+    .in("status", ["active", "published"])
+    .in("store", targetStores)
+    .lte("valid_from", today)
+    .gte("valid_to", today);
+
+  if (flyersError) {
+    console.error("[generate-plan] Failed to query active flyers:", flyersError);
+    return NextResponse.json(
+      { error: dict.generator.errors.saveFailed },
+      { status: 500 }
+    );
+  }
+
+  if (!activeFlyers || activeFlyers.length === 0) {
+    return NextResponse.json(
+      { error: dict.generator.errors.noActiveFlyers },
+      { status: 404 }
+    );
+  }
+
+  const flyerStoreById = new Map<string, StoreSlug>();
+  const flyerIds = activeFlyers.map((f) => {
+    flyerStoreById.set(f.id, f.store);
+    return f.id;
+  });
+
+  const { data: rawDeals, error: dealsError } = await supabase
+    .from("deals")
+    .select(
+      "id, flyer_id, name, category, package_weight_g, promo_price_pln, regular_price_pln, promo_condition, macros_per_100g"
+    )
+    .in("flyer_id", flyerIds);
+
+  if (dealsError) {
+    console.error("[generate-plan] Failed to query active deals:", dealsError);
+    return NextResponse.json(
+      { error: dict.generator.errors.saveFailed },
+      { status: 500 }
+    );
+  }
+
+  const normalizedExclusions = excluded_ingredients
+    .map((term) => term.trim().toLowerCase())
+    .filter((term) => term.length > 0);
+
+  const availableDeals = (rawDeals ?? []).filter((deal) => {
+    if (normalizedExclusions.length === 0) return true;
+    const haystack = `${deal.name} ${deal.category}`.toLowerCase();
+    return !normalizedExclusions.some((term) => haystack.includes(term));
+  });
+
+  if (availableDeals.length === 0) {
+    return NextResponse.json(
+      { error: dict.generator.errors.noMatchingDeals },
+      { status: 404 }
+    );
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return NextResponse.json(
+      { error: dict.generator.errors.aiUnconfigured },
+      { status: 503 }
+    );
+  }
+
+  const dealsCatalog = availableDeals.map((deal) => ({
+    id: deal.id,
+    store: flyerStoreById.get(deal.flyer_id) ?? "biedronka",
+    name: deal.name,
+    category: deal.category,
+    package_weight_g: deal.package_weight_g,
+    promo_price_pln: Number(deal.promo_price_pln),
+    regular_price_pln:
+      deal.regular_price_pln === null ? null : Number(deal.regular_price_pln),
+    promo_condition: deal.promo_condition,
+    macros_per_100g: deal.macros_per_100g,
+  }));
+
+  const budgetConstraint =
+    weekly_budget_pln !== null
+      ? `Target total whole-package receipt <= ${weekly_budget_pln.toFixed(2)} PLN (best effort while keeping meals complete).`
+      : "Keep total whole-package receipt reasonable and economical.";
+
+  const exclusionsConstraint =
+    normalizedExclusions.length > 0
+      ? `Strictly avoid these excluded ingredients/allergens: ${normalizedExclusions.join(", ")}.`
+      : "No extra user exclusions beyond the mode rules.";
+
+  const prompt = [
+    "You are an expert Polish meal planner and Zero Waste grocery optimizer.",
+    `Generate a ${days_count}-day meal plan with 3 meals per day (breakfast, lunch, dinner) for ${household_size} person(s).`,
+    `Mode: ${mode}. ${MODE_INSTRUCTIONS[mode]}`,
+    budgetConstraint,
+    exclusionsConstraint,
+    "",
+    "STRICT RULES (MUST OBEY 100%):",
+    "1. 100% FLYER-DRIVEN: Every non-pantry ingredient MUST use an exact `id` from ACTIVE_DEALS below as `deal_id` (and set `pantry_staple` to null). NEVER invent ingredients outside ACTIVE_DEALS.",
+    "2. BASIC PANTRY STAPLES ONLY: Outside ACTIVE_DEALS, you may ONLY use `salt`, `pepper`, `oil`, or `water`. For those, set `deal_id` to null and `pantry_staple` to one of those exact strings.",
+    "3. ZERO WASTE: Reuse opened packages across multiple meals and days so the sum of `amount_g` per `deal_id` aligns closely with multiples of `package_weight_g`.",
+    `4. QUANTITIES & MACROS: Set \`amount_g\` as the TOTAL grams needed for all ${household_size} person(s) for that meal. Set \`macros\` (\`kcal\`, \`protein_g\`, \`carbs_g\`, \`fat_g\`) per ONE serving.`,
+    `5. Return exactly ${days_count * 3} meals covering day_number 1..${days_count} with meal_type breakfast, lunch, and dinner on each day.`,
+    "6. LANGUAGE: Write every `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise and practical (2–5 steps per meal).",
+    "7. For `airfryer_15m` mode, every meal must have `prep_time_min` <= 15.",
+    "",
+    "ACTIVE_DEALS:",
+    JSON.stringify(dealsCatalog),
+  ].join("\n");
+
+  let decoded: unknown;
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: getGeminiModel(),
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      config: {
+        temperature: 0.25,
+        responseMimeType: "application/json",
+        responseJsonSchema: GENERATED_PLAN_JSON_SCHEMA,
+      },
+    });
+
+    const rawText = response.text?.trim();
+    if (!rawText) {
+      return NextResponse.json(
+        { error: dict.generator.errors.invalidAiOutput },
+        { status: 422 }
+      );
+    }
+
+    decoded = JSON.parse(rawText);
+  } catch (err) {
+    console.error("[generate-plan] Gemini generation failed:", err);
+    return NextResponse.json(
+      { error: dict.generator.errors.aiFailed },
+      { status: 500 }
+    );
+  }
+
+  const validatedOutput = GeneratedPlanOutputSchema.safeParse(decoded);
+  if (!validatedOutput.success) {
+    console.error(
+      "[generate-plan] Zod validation failed:",
+      validatedOutput.error.flatten()
+    );
+    return NextResponse.json(
+      { error: dict.generator.errors.invalidAiOutput },
+      { status: 422 }
+    );
+  }
+
+  const filteredMeals = validatedOutput.data.meals.filter(
+    (meal) => meal.day_number <= days_count
+  );
+  if (filteredMeals.length === 0) {
+    return NextResponse.json(
+      { error: dict.generator.errors.invalidAiOutput },
+      { status: 422 }
+    );
+  }
+
+  const dealsById = new Map(availableDeals.map((deal) => [deal.id, deal]));
+  const calculation = calculateWholePackageShopping(filteredMeals, dealsById);
+
+  if (!calculation.ok) {
+    console.error("[generate-plan] Flyer enforcement failed:", calculation);
+    return NextResponse.json(
+      { error: dict.generator.errors.invalidAiOutput },
+      { status: 422 }
+    );
+  }
+
+  // Persist using the authenticated server client (RLS enforces auth.uid() = user.id).
+  const { data: createdPlan, error: planInsertError } = await supabase
+    .from("meal_plans")
+    .insert({
+      user_id: user.id,
+      days_count,
+      mode,
+      total_estimated_pln: calculation.totalEstimatedPln,
+      total_saved_pln: calculation.totalSavedPln,
+    })
+    .select("*")
+    .single();
+
+  if (planInsertError || !createdPlan) {
+    console.error("[generate-plan] Failed to insert meal_plan:", planInsertError);
+    return NextResponse.json(
+      { error: dict.generator.errors.saveFailed },
+      { status: 500 }
+    );
+  }
+
+  const mealsPayload = filteredMeals.map((meal) => {
+    const normalizedIngredients: IngredientUsed[] = meal.ingredients_used.map(
+      (item) => ({
+        deal_id: item.deal_id,
+        ...(item.pantry_staple ? { pantry_staple: item.pantry_staple } : {}),
+        name: item.name,
+        amount_g: item.amount_g,
+      })
+    );
+
+    return {
+      plan_id: createdPlan.id,
+      day_number: meal.day_number,
+      meal_type: meal.meal_type,
+      title: meal.title,
+      prep_time_min: meal.prep_time_min,
+      recipe_steps: meal.recipe_steps,
+      ingredients_used: normalizedIngredients,
+      macros: meal.macros,
+    };
+  });
+
+  const { data: insertedMeals, error: mealsInsertError } = await supabase
+    .from("meals")
+    .insert(mealsPayload)
+    .select("*");
+
+  if (mealsInsertError || !insertedMeals) {
+    console.error("[generate-plan] Failed to insert meals:", mealsInsertError);
+    await supabase.from("meal_plans").delete().eq("id", createdPlan.id);
+    return NextResponse.json(
+      { error: dict.generator.errors.saveFailed },
+      { status: 500 }
+    );
+  }
+
+  const shoppingPayload = calculation.shoppingItems.map((item) => ({
+    plan_id: createdPlan.id,
+    deal_id: item.deal_id,
+    packages_count: item.packages_count,
+    aisle_category: item.aisle_category,
+    is_bought: false,
+    already_at_home: false,
+  }));
+
+  const { data: insertedShoppingItems, error: shoppingInsertError } =
+    await supabase.from("shopping_items").insert(shoppingPayload).select("*");
+
+  if (shoppingInsertError || !insertedShoppingItems) {
+    console.error(
+      "[generate-plan] Failed to insert shopping_items:",
+      shoppingInsertError
+    );
+    await supabase.from("meal_plans").delete().eq("id", createdPlan.id);
+    return NextResponse.json(
+      { error: dict.generator.errors.saveFailed },
+      { status: 500 }
+    );
+  }
+
+  const usedDealSummaries: DealSummary[] = calculation.shoppingItems
+    .map((item) => {
+      const deal = dealsById.get(item.deal_id);
+      if (!deal) return null;
+      return {
+        id: deal.id,
+        name: deal.name,
+        category: deal.category,
+        package_weight_g: deal.package_weight_g,
+        promo_price_pln: Number(deal.promo_price_pln),
+        regular_price_pln:
+          deal.regular_price_pln === null
+            ? null
+            : Number(deal.regular_price_pln),
+        promo_condition: deal.promo_condition,
+        store: flyerStoreById.get(deal.flyer_id) ?? "biedronka",
+      };
+    })
+    .filter((entry): entry is DealSummary => entry !== null);
+
+  return NextResponse.json(
+    {
+      plan: createdPlan,
+      meals: insertedMeals,
+      shoppingItems: insertedShoppingItems,
+      deals: usedDealSummaries,
+    },
+    { status: 201 }
+  );
+}

@@ -1,0 +1,393 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Info,
+  Package,
+  Plus,
+  ReceiptText,
+  ShoppingBasket,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { getDictionary } from "@/lib/i18n";
+import { normalizePlanMode } from "@/lib/modes";
+import { cn } from "@/lib/utils";
+import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
+
+const dict = getDictionary("pl");
+
+function formatPln(amount: number): string {
+  return Number(amount).toFixed(2).replace(".", ",");
+}
+
+function formatPlanDate(iso: string): string {
+  const date = new Date(iso);
+  return new Intl.DateTimeFormat("pl-PL", {
+    day: "2-digit",
+    month: "2-digit",
+  }).format(date);
+}
+
+interface PlanViewerProps {
+  plans: SavedPlanBundle[];
+  selectedPlanId: string;
+  dealsById: Record<string, DealSummary>;
+  onSelectPlan: (planId: string) => void;
+  onStartNewPlan: () => void;
+}
+
+export function PlanViewer({
+  plans,
+  selectedPlanId,
+  dealsById,
+  onSelectPlan,
+  onStartNewPlan,
+}: PlanViewerProps) {
+  const activeBundle =
+    plans.find((entry) => entry.plan.id === selectedPlanId) ?? plans[0];
+
+  const [selectedDay, setSelectedDay] = useState<number>(1);
+  const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>(
+    {}
+  );
+
+  if (!activeBundle) {
+    return null;
+  }
+
+  const { plan, meals } = activeBundle;
+  const safeDay =
+    selectedDay >= 1 && selectedDay <= plan.days_count ? selectedDay : 1;
+  const dayMeals = meals
+    .filter((meal) => meal.day_number === safeDay)
+    .sort((a, b) => {
+      const order: Record<string, number> = {
+        breakfast: 0,
+        lunch: 1,
+        dinner: 2,
+        snack: 3,
+      };
+      return (order[a.meal_type] ?? 9) - (order[b.meal_type] ?? 9);
+    });
+
+  const normalizedMode = normalizePlanMode(plan.mode);
+
+  function toggleMealSteps(mealId: string) {
+    setExpandedMealIds((prev) => ({ ...prev, [mealId]: !prev[mealId] }));
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Header + New Plan button */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Badge variant="accent">{dict.modes[normalizedMode].label}</Badge>
+            <span className="text-xs text-muted-foreground">
+              {plan.days_count} {dict.generator.daysSuffix}
+            </span>
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            {dict.plan.title}
+          </h1>
+        </div>
+
+        <Button
+          id="plan-new-plan-button"
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onStartNewPlan}
+        >
+          <Plus className="h-4 w-4" />
+          <span>{dict.planView.newPlanCta}</span>
+        </Button>
+      </div>
+
+      {/* Plan switcher */}
+      {plans.length > 1 && (
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-muted-foreground">
+            {dict.planView.switcherLabel}
+          </span>
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {plans.map((entry) => {
+              const isSelected = entry.plan.id === plan.id;
+              const entryMode = normalizePlanMode(entry.plan.mode);
+              return (
+                <button
+                  key={entry.plan.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectPlan(entry.plan.id);
+                    setSelectedDay(1);
+                  }}
+                  className={cn(
+                    "shrink-0 rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer",
+                    isSelected
+                      ? "border-primary bg-accent/60 font-semibold text-foreground"
+                      : "border-border bg-card text-muted-foreground hover:bg-secondary/60"
+                  )}
+                >
+                  <div>{dict.modes[entryMode].label}</div>
+                  <div className="mt-0.5 font-mono text-[11px] opacity-80">
+                    {entry.plan.days_count} {dict.generator.daysSuffix} ·{" "}
+                    {formatPlanDate(entry.plan.created_at)}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Receipt & Savings Summary */}
+      <div className="grid grid-cols-2 gap-3">
+        <Card>
+          <CardContent className="p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <ReceiptText className="h-3.5 w-3.5 text-primary" />
+              <span>{dict.planView.estimatedReceiptLabel}</span>
+            </div>
+            <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums text-foreground">
+              {formatPln(plan.total_estimated_pln)} {dict.shopping.currency}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-savings/25 bg-savings-soft/45">
+          <CardContent className="p-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-savings">
+              <Package className="h-3.5 w-3.5" />
+              <span>{dict.planView.estimatedSavingsLabel}</span>
+            </div>
+            <p className="mt-1.5 font-mono text-xl font-semibold tabular-nums text-savings">
+              {formatPln(plan.total_saved_pln)} {dict.shopping.currency}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Go to shopping link */}
+      <Link
+        id="plan-go-to-shopping-link"
+        href="/shopping"
+        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-[#155738]"
+      >
+        <ShoppingBasket className="h-4 w-4" />
+        <span>{dict.planView.goToShoppingCta}</span>
+        <ArrowRight className="h-4 w-4" />
+      </Link>
+
+      {/* Day selector pills */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {Array.from({ length: plan.days_count }, (_, idx) => idx + 1).map(
+          (day) => {
+            const active = day === safeDay;
+            return (
+              <button
+                key={day}
+                id={`plan-day-${day}`}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedDay(day)}
+                className={cn(
+                  "shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-card text-foreground hover:bg-secondary"
+                )}
+              >
+                {dict.planView.dayPrefix} {day}
+              </button>
+            );
+          }
+        )}
+      </div>
+
+      {/* Meals for selected day */}
+      <div className="flex flex-col gap-3">
+        {dayMeals.length === 0 ? (
+          <Card>
+            <CardContent className="p-4 text-center text-sm text-muted-foreground">
+              {dict.planView.emptyMealsTitle}
+            </CardContent>
+          </Card>
+        ) : (
+          dayMeals.map((meal) => {
+            const isExpanded = Boolean(expandedMealIds[meal.id]);
+
+            return (
+              <Card key={meal.id}>
+                <CardHeader className="p-4 pb-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="secondary">
+                      {dict.mealTypes[meal.meal_type]}
+                    </Badge>
+                    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                      <Clock className="h-3.5 w-3.5" />
+                      {meal.prep_time_min} {dict.planView.prepTimeSuffix}
+                    </span>
+                  </div>
+                  <CardTitle className="mt-1.5 text-base">
+                    {meal.title}
+                  </CardTitle>
+                </CardHeader>
+
+                <CardContent className="space-y-3 p-4 pt-0">
+                  {/* Macros row */}
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-medium text-muted-foreground">
+                      {dict.planView.servingsMacrosHint}
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-secondary/60 p-2 text-center font-mono text-xs">
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          {Math.round(meal.macros.kcal)}
+                        </span>
+                        <span className="ml-0.5 text-[10px] text-muted-foreground">
+                          {dict.planView.macroLabels.kcal}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          {Math.round(meal.macros.protein_g)}g
+                        </span>
+                        <span className="ml-0.5 text-[10px] text-muted-foreground">
+                          {dict.planView.macroLabels.protein}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          {Math.round(meal.macros.fat_g)}g
+                        </span>
+                        <span className="ml-0.5 text-[10px] text-muted-foreground">
+                          {dict.planView.macroLabels.fat}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="font-semibold text-foreground">
+                          {Math.round(meal.macros.carbs_g)}g
+                        </span>
+                        <span className="ml-0.5 text-[10px] text-muted-foreground">
+                          {dict.planView.macroLabels.carbs}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Linked deals + pantry staples */}
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-semibold text-foreground">
+                      {dict.planView.ingredientsTitle}
+                    </p>
+                    <ul className="space-y-1.5">
+                      {meal.ingredients_used.map((ingredient, idx) => {
+                        const linkedDeal = ingredient.deal_id
+                          ? dealsById[ingredient.deal_id]
+                          : undefined;
+
+                        return (
+                          <li
+                            key={`${meal.id}-ing-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-background px-2.5 py-1.5 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="font-medium text-foreground">
+                                {linkedDeal ? linkedDeal.name : ingredient.name}
+                              </span>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                {linkedDeal ? (
+                                  <>
+                                    <span className="inline-flex items-center gap-1">
+                                      <span
+                                        className={cn(
+                                          "h-1.5 w-1.5 rounded-full",
+                                          linkedDeal.store === "biedronka"
+                                            ? "bg-[#E1251B]"
+                                            : "bg-[#0050AA]"
+                                        )}
+                                      />
+                                      {dict.stores[linkedDeal.store]}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="font-mono">
+                                      {formatPln(linkedDeal.promo_price_pln)}{" "}
+                                      {dict.shopping.currency} /{" "}
+                                      {linkedDeal.package_weight_g} g
+                                    </span>
+                                  </>
+                                ) : (
+                                  <Badge
+                                    variant="secondary"
+                                    className="px-2 py-0 text-[10px]"
+                                  >
+                                    {dict.planView.pantryBadge}
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+
+                            <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-foreground">
+                              {Math.round(ingredient.amount_g)} g
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+
+                  {/* Recipe steps toggle */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => toggleMealSteps(meal.id)}
+                      className="flex h-9 w-full items-center justify-between rounded-xl bg-secondary/70 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                    >
+                      <span>
+                        {isExpanded
+                          ? dict.planView.hideStepsCta
+                          : dict.planView.showStepsCta}
+                      </span>
+                      {isExpanded ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </button>
+
+                    {isExpanded && (
+                      <ol className="mt-2.5 space-y-2 pl-4 text-xs leading-relaxed text-foreground list-decimal">
+                        {meal.recipe_steps.map((step) => (
+                          <li key={step.step_number}>{step.instruction}</li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })
+        )}
+      </div>
+
+      {/* Estimate disclaimer */}
+      <div className="flex items-start gap-2.5 rounded-2xl border border-border bg-secondary/55 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+        <span>{dict.planView.disclaimer}</span>
+      </div>
+    </div>
+  );
+}

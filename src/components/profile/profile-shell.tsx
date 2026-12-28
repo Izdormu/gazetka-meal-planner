@@ -27,21 +27,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { getDictionary } from "@/lib/i18n";
+import { normalizePlanMode, PLAN_MODES } from "@/lib/modes";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
-import type { StoreSlug, UniversalMode, UserProfileRow } from "@/types/database";
+import type { PlanMode, StoreSlug, UserProfileRow } from "@/types/database";
 
 const dict = getDictionary("pl");
 
 const STORES: StoreSlug[] = ["biedronka", "lidl"];
-
-const MODES: UniversalMode[] = [
-  "budget",
-  "high_protein",
-  "airfryer_15min",
-  "student",
-  "vegetarian",
-];
 
 interface ProfileShellProps {
   userId: string | null;
@@ -60,8 +53,8 @@ export function ProfileShell({
       ? initialProfile.preferred_stores
       : ["biedronka", "lidl"]
   );
-  const [defaultMode, setDefaultMode] = useState<UniversalMode>(
-    initialProfile?.default_mode ?? "budget"
+  const [defaultMode, setDefaultMode] = useState<PlanMode>(
+    normalizePlanMode(initialProfile?.default_mode)
   );
   const [householdSize, setHouseholdSize] = useState<number>(
     initialProfile?.household_size ?? 1
@@ -252,7 +245,7 @@ export function ProfileShell({
           <div className="space-y-2.5">
             <Label>{dict.profile.defaultModeTitle}</Label>
             <div className="flex flex-wrap gap-2">
-              {MODES.map((mode) => {
+              {PLAN_MODES.map((mode) => {
                 const active = defaultMode === mode;
                 return (
                   <button

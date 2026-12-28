@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const StoreSlugSchema = z.enum(["biedronka", "lidl"]);
 
+export const PlanStoreChoiceSchema = z.enum(["biedronka", "lidl", "mix"]);
+
 export const FlyerStatusSchema = z.enum([
   "draft",
   "active",
@@ -9,12 +11,24 @@ export const FlyerStatusSchema = z.enum([
   "archived",
 ]);
 
+export const PlanModeSchema = z.enum([
+  "high_protein",
+  "airfryer_15m",
+  "budget",
+  "student",
+  "vege",
+  "lactose_free",
+]);
+
 export const UniversalModeSchema = z.enum([
   "high_protein",
+  "airfryer_15m",
   "airfryer_15min",
   "budget",
   "student",
+  "vege",
   "vegetarian",
+  "lactose_free",
 ]);
 
 export const MealTypeSchema = z.enum(["breakfast", "lunch", "dinner", "snack"]);
@@ -67,7 +81,7 @@ export const PublishFlyerRequestSchema = z
 
 export const RecipeStepSchema = z.object({
   step_number: z.number().int().positive(),
-  instruction: z.string().min(1),
+  instruction: z.string().trim().min(1),
 });
 
 /**
@@ -78,32 +92,45 @@ export const RecipeStepSchema = z.object({
 export const IngredientUsedSchema = z
   .object({
     deal_id: z.string().uuid().nullable(),
-    pantry_staple: PantryStapleSchema.optional(),
-    name: z.string().min(1),
+    pantry_staple: PantryStapleSchema.nullable().optional(),
+    name: z.string().trim().min(1),
     amount_g: z.number().positive(),
   })
-  .refine(
-    (item) => Boolean(item.deal_id) !== Boolean(item.pantry_staple),
-    {
-      message:
-        "Ingredient must reference either a valid flyer deal_id or a basic pantry staple.",
-    }
-  );
+  .refine((item) => Boolean(item.deal_id) !== Boolean(item.pantry_staple), {
+    message:
+      "Ingredient must reference either a valid flyer deal_id or a basic pantry staple.",
+  });
 
 export const GeneratedMealSchema = z.object({
   day_number: z.number().int().min(1).max(7),
   meal_type: MealTypeSchema,
-  title: z.string().min(2),
+  title: z.string().trim().min(2),
   prep_time_min: z.number().int().positive(),
   recipe_steps: z.array(RecipeStepSchema).min(1),
   ingredients_used: z.array(IngredientUsedSchema).min(1),
   macros: MacrosSchema,
 });
 
+export const GeneratedPlanOutputSchema = z.object({
+  meals: z.array(GeneratedMealSchema).min(1),
+});
+
 export const GeneratedPlanSchema = z.object({
   days_count: z.number().int().min(1).max(7),
   mode: UniversalModeSchema,
   meals: z.array(GeneratedMealSchema).min(1),
+});
+
+export const GeneratePlanRequestSchema = z.object({
+  store: PlanStoreChoiceSchema,
+  days_count: z.number().int().min(3).max(7),
+  household_size: z.number().int().min(1).max(12),
+  weekly_budget_pln: z.number().positive().max(10000).nullable(),
+  mode: PlanModeSchema,
+  excluded_ingredients: z
+    .array(z.string().trim().min(1).max(60))
+    .max(30)
+    .default([]),
 });
 
 export const MagicLinkFormSchema = z.object({
@@ -122,6 +149,8 @@ export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;
 export type ParsedDeal = z.infer<typeof ParsedDealSchema>;
 export type ParsedFlyerResponse = z.infer<typeof ParsedFlyerResponseSchema>;
 export type PublishFlyerRequest = z.infer<typeof PublishFlyerRequestSchema>;
+export type GeneratePlanRequest = z.infer<typeof GeneratePlanRequestSchema>;
+export type GeneratedPlanOutput = z.infer<typeof GeneratedPlanOutputSchema>;
 export type GeneratedMeal = z.infer<typeof GeneratedMealSchema>;
 export type GeneratedPlan = z.infer<typeof GeneratedPlanSchema>;
 export type UserProfileFormValues = z.infer<typeof UserProfileFormSchema>;

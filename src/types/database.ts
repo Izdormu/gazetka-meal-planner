@@ -1,13 +1,18 @@
 export type StoreSlug = "biedronka" | "lidl";
 
+export type PlanStoreChoice = StoreSlug | "mix";
+
 export type FlyerStatus = "draft" | "active" | "published" | "archived";
 
-export type UniversalMode =
+export type PlanMode =
   | "high_protein"
-  | "airfryer_15min"
+  | "airfryer_15m"
   | "budget"
   | "student"
-  | "vegetarian";
+  | "vege"
+  | "lactose_free";
+
+export type UniversalMode = PlanMode | "airfryer_15min" | "vegetarian";
 
 export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
 

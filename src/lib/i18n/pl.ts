@@ -17,32 +17,153 @@ export const plDictionary: Dictionary = {
     biedronka: "Biedronka",
     lidl: "Lidl",
   },
+  storeChoices: {
+    biedronka: {
+      label: "Biedronka",
+      description: "Wszystkie posiłki wyłącznie z aktualnej gazetki Biedronki.",
+    },
+    lidl: {
+      label: "Lidl",
+      description: "Wszystkie posiłki wyłącznie z aktualnej gazetki Lidla.",
+    },
+    mix: {
+      label: "Mix (Biedronka + Lidl)",
+      description: "Łącz najlepsze promocje z obu sieci w jednym planie.",
+    },
+  },
   modes: {
     high_protein: {
       label: "Wysokie Białko",
-      shortDescription: "Maksimum białka z aktualnych promocji na mięso, nabiał i strączki.",
+      shortDescription:
+        "Maksimum białka z aktualnych promocji na mięso, nabiał i strączki.",
       badge: "Białko+",
     },
-    airfryer_15min: {
+    airfryer_15m: {
       label: "AirFryer <15 min",
-      shortDescription: "Szybkie dania z frytkownicy beztłuszczowej w kwadrans.",
+      shortDescription:
+        "Szybkie dania z frytkownicy beztłuszczowej gotowe w kwadrans.",
       badge: "<15 min",
     },
     budget: {
       label: "Budżetowy",
-      shortDescription: "Najniższy koszt porcji z pełnym wykorzystaniem promocji tygodniowych.",
+      shortDescription:
+        "Najniższy koszt porcji z pełnym wykorzystaniem promocji tygodniowych.",
       badge: "Najtaniej",
     },
     student: {
       label: "Studencki",
-      shortDescription: "Minimum sprzętu, proste kroki i niski rachunek przy kasie.",
+      shortDescription:
+        "Minimum sprzętu, proste kroki i niski rachunek przy kasie.",
       badge: "Prosto",
     },
-    vegetarian: {
+    vege: {
       label: "Wegetariański",
-      shortDescription: "Bezmięsne posiłki wyłącznie z warzyw, nabiału i kasz z gazetki.",
+      shortDescription:
+        "Bezmięsne posiłki wyłącznie z warzyw, nabiału i kasz z gazetki.",
       badge: "Vege",
     },
+    lactose_free: {
+      label: "Bez laktozy",
+      shortDescription:
+        "Menu z pominięciem produktów zawierających laktozę z gazetki.",
+      badge: "Bez laktozy",
+    },
+  },
+  mealTypes: {
+    breakfast: "Śniadanie",
+    lunch: "Obiad",
+    dinner: "Kolacja",
+    snack: "Przekąska",
+  },
+  pantryStaples: {
+    salt: "Sól",
+    pepper: "Pieprz",
+    oil: "Olej",
+    water: "Woda",
+  },
+  generator: {
+    stepLabel: "Krok",
+    stepOf: "z",
+    steps: {
+      store: {
+        title: "Wybierz sklep",
+        subtitle: "Skąd bierzemy promocje na ten tydzień?",
+      },
+      params: {
+        title: "Liczba dni i budżet",
+        subtitle: "Dopasuj plan do domowników i portfela.",
+      },
+      mode: {
+        title: "Wybierz tryb",
+        subtitle: "Te same promocje, inny styl gotowania.",
+      },
+      exclusions: {
+        title: "Wykluczenia i start",
+        subtitle: "Oznacz alergeny lub nielubiane składniki.",
+      },
+    },
+    activeFlyersBadge: "aktywne gazetki",
+    noActiveFlyersBadge: "brak aktywnej gazetki",
+    daysLabel: "Liczba dni planu",
+    daysSuffix: "dni",
+    householdLabel: "Liczba osób",
+    budgetLabel: "Budżet tygodniowy (zł)",
+    budgetPlaceholder: "np. 200",
+    budgetOptionalHint: "Opcjonalnie — Gemini postara się zmieścić w limicie.",
+    exclusionsLabel: "Wykluczone składniki / alergeny",
+    exclusionsPlaceholder: "np. orzechy, seler",
+    addExclusionAria: "Dodaj wykluczenie",
+    quickAllergensLabel: "Szybki wybór",
+    quickAllergens: ["laktoza", "gluten", "orzechy", "ryby", "soja", "jaja"],
+    summaryTitle: "Podsumowanie planu",
+    backCta: "Wstecz",
+    nextCta: "Dalej",
+    generateCta: "Wygeneruj plan z gazetki",
+    generatingCta: "Generuję plan (Zero Waste)...",
+    loginRequiredCta: "Zaloguj się, aby wygenerować plan",
+    loginRequiredHint:
+      "Plany są zapisywane na Twoim koncie w Supabase i połączone z koszykiem.",
+    cancelWizardCta: "Wróć do zapisanych planów",
+    errors: {
+      unauthorized: "Zaloguj się, aby wygenerować i zapisać plan posiłków.",
+      invalidRequest: "Sprawdź wybrane parametry planu i spróbuj ponownie.",
+      noActiveFlyers:
+        "Brak aktywnych gazetek na dziś dla wybranego sklepu. Dodaj i opublikuj gazetkę w panelu /admin/flyers.",
+      noMatchingDeals:
+        "Po zastosowaniu wykluczeń nie zostały żadne produkty promocyjne. Zmień sklep lub usuń część wykluczeń.",
+      aiUnconfigured:
+        "Brak konfiguracji GEMINI_API_KEY po stronie serwera. Skontaktuj się z administratorem.",
+      aiFailed:
+        "Nie udało się wygenerować planu przez Gemini AI. Spróbuj ponownie za chwilę.",
+      invalidAiOutput:
+        "Model zwrócił nieprawidłowy plan (spoza aktywnej gazetki). Spróbuj wygenerować jeszcze raz.",
+      saveFailed:
+        "Nie udało się zapisać planu w bazie Supabase. Spróbuj ponownie.",
+      generic: "Wystąpił nieoczekiwany błąd podczas generowania planu.",
+    },
+  },
+  planView: {
+    newPlanCta: "Nowy plan",
+    switcherLabel: "Zapisane plany",
+    estimatedReceiptLabel: "Szacowany paragon",
+    estimatedSavingsLabel: "Oszczędność z gazetek",
+    goToShoppingCta: "Przejdź do Koszyka",
+    dayPrefix: "Dzień",
+    prepTimeSuffix: "min",
+    servingsMacrosHint: "Makro na 1 porcję",
+    ingredientsTitle: "Składniki z gazetki",
+    pantryBadge: "Baza kuchenna",
+    showStepsCta: "Pokaż przepis",
+    hideStepsCta: "Ukryj przepis",
+    disclaimer:
+      "Ceny, gramatury opakowań, oszczędności i makroskładniki są wartościami szacunkowymi wyliczonymi z aktualnych gazetek promocyjnych.",
+    macroLabels: {
+      kcal: "kcal",
+      protein: "B",
+      fat: "T",
+      carbs: "W",
+    },
+    emptyMealsTitle: "Brak posiłków dla wybranego dnia.",
   },
   plan: {
     headerEyebrow: "Aktualna gazetka",

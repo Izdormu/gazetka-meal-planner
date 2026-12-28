@@ -1,4 +1,10 @@
-import type { StoreSlug, UniversalMode } from "@/types/database";
+import type {
+  MealType,
+  PantryStaple,
+  PlanMode,
+  PlanStoreChoice,
+  StoreSlug,
+} from "@/types/database";
 
 /** Supported locales. Polish ('pl') is primary; Ukrainian ('uk') is planned next. */
 export type Locale = "pl" | "uk";
@@ -16,14 +22,87 @@ export interface Dictionary {
     ariaLabel: string;
   };
   stores: Record<StoreSlug, string>;
+  storeChoices: Record<
+    PlanStoreChoice,
+    {
+      label: string;
+      description: string;
+    }
+  >;
   modes: Record<
-    UniversalMode,
+    PlanMode,
     {
       label: string;
       shortDescription: string;
       badge: string;
     }
   >;
+  mealTypes: Record<MealType, string>;
+  pantryStaples: Record<PantryStaple, string>;
+  generator: {
+    stepLabel: string;
+    stepOf: string;
+    steps: {
+      store: { title: string; subtitle: string };
+      params: { title: string; subtitle: string };
+      mode: { title: string; subtitle: string };
+      exclusions: { title: string; subtitle: string };
+    };
+    activeFlyersBadge: string;
+    noActiveFlyersBadge: string;
+    daysLabel: string;
+    daysSuffix: string;
+    householdLabel: string;
+    budgetLabel: string;
+    budgetPlaceholder: string;
+    budgetOptionalHint: string;
+    exclusionsLabel: string;
+    exclusionsPlaceholder: string;
+    addExclusionAria: string;
+    quickAllergensLabel: string;
+    quickAllergens: readonly string[];
+    summaryTitle: string;
+    backCta: string;
+    nextCta: string;
+    generateCta: string;
+    generatingCta: string;
+    loginRequiredCta: string;
+    loginRequiredHint: string;
+    cancelWizardCta: string;
+    errors: {
+      unauthorized: string;
+      invalidRequest: string;
+      noActiveFlyers: string;
+      noMatchingDeals: string;
+      aiUnconfigured: string;
+      aiFailed: string;
+      invalidAiOutput: string;
+      saveFailed: string;
+      generic: string;
+    };
+  };
+  planView: {
+    newPlanCta: string;
+    switcherLabel: string;
+    estimatedReceiptLabel: string;
+    estimatedSavingsLabel: string;
+    goToShoppingCta: string;
+    dayPrefix: string;
+    prepTimeSuffix: string;
+    servingsMacrosHint: string;
+    ingredientsTitle: string;
+    pantryBadge: string;
+    showStepsCta: string;
+    hideStepsCta: string;
+    disclaimer: string;
+    macroLabels: {
+      kcal: string;
+      protein: string;
+      fat: string;
+      carbs: string;
+    };
+    emptyMealsTitle: string;
+  };
   plan: {
     headerEyebrow: string;
     title: string;
