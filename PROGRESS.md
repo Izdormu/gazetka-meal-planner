@@ -1,40 +1,48 @@
-# GazetkaPlan — Progress Log
+# GazetkaPlan — Numbered Action & Progress Log
 
-## Sprint 1 — Foundation, PWA & Database (Done)
-- Initialized Next.js 16 (App Router, TypeScript), Tailwind CSS v4, `shadcn/ui`, Zod, Supabase SSR (`@supabase/ssr`), and `@google/genai`.
-- Created `RULES.md`, `.env.example`, mobile-first PWA config (`public/manifest.json`, PNG icons), Polish i18n dictionary (`src/lib/i18n/`), and mobile shell with bottom navigation (`/plan`, `/shopping`, `/profile`).
-- Added Supabase Auth login page (`/login`, Google OAuth + Magic Link) and PKCE callback (`/auth/callback`).
-- Applied `supabase/migrations/001_initial_schema.sql` (`flyers`, `deals`, `user_profiles`, `meal_plans`, `meals`, `shopping_items` with RLS).
-- Deployed live on Vercel: https://gazetka-meal-planner.vercel.app
+> Action numbering starts here so every completed step can be tracked cleanly across sprints and handoffs.
 
-## Sprint 2 — Flyer Admin Panel & AI Vision Parser + Security Hardening (Done)
-- Applied `002_flyer_published_status.sql` (`published` status + RLS read access), `003_table_grants.sql` (explicit PostgREST grants), and `004_security_hardening.sql` (revoked unused default privileges + pinned `set_updated_at()` `search_path`).
-- Built admin guard (`src/lib/auth/admin.ts`), redirect sanitizer (`src/lib/auth/redirect.ts`), service-role helper (`src/lib/supabase/admin.ts`), `/admin/flyers`, `POST /api/parse-flyer` (`gemini-3.5-flash`), and `POST /api/flyers/publish`.
-- Connected GitHub (`Izdormu/gazetka-meal-planner`) to Vercel auto-deploy, configured all env vars in Vercel, and added HTTP security headers in `next.config.ts`.
+| # | Commit | Sprint / Scope | Status |
+|---|---|---|---|
+| **#1** | `e440881` | Sprint 1 — Foundation, PWA, Auth UI & `001_initial_schema.sql` | Done |
+| **#2** | `4ed3295` | Sprint 2 — Admin Panel `/admin/flyers`, Gemini Vision Parser & `002_flyer_published_status.sql` | Done |
+| **#3** | `76110b1` | Live Infra — Supabase setup (`icxlfmmbqahkxhobnxur`), `gemini-3.5-flash` fix & `003_table_grants.sql` | Done |
+| **#4** | `8d7517e` | Security Hardening — `004_security_hardening.sql`, HTTP security headers & redirect/email-confirmed checks | Done |
+| **#5** | `97fa348` | Sprint 3 — Universal Meal Plan Generator (`POST /api/generate-plan`), 4-step wizard, plan view & `005_expand_meal_plan_modes.sql` | Done |
+| **#6** | `7d9b89a` | Sprint 3.5a — Admin-only navigation links, flyer list (`Aktywna`/`Wygasła`), safe delete/archive APIs & daily Vercel Cron | Done |
+| **#7** | `3b62d97` | Sprint 3.5b — Whole PDF (up to 40 MB via Supabase Storage) & PDF URL import via Gemini Files API, date presets & mobile cards | Done |
+| **#8** | *(pending)* | Sprint 3.6 — Private `ai_usage_logs` (`006_ai_usage_logs.sql`), non-blocking token logger, Free-Tier quota tracker & `/admin/usage` | Done |
 
-## Sprint 3 — Universal Meal Plan Generator (Done)
-- Added and applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases `airfryer_15min` and `vegetarian`).
-- Added optional `GEMINI_MODEL=gemini-3.5-flash` to `.env.example` and `src/lib/ai/gemini.ts` (`getGeminiModel()`).
-- Added `src/lib/modes.ts`, `src/lib/meal-plan-calculator.ts`, `src/types/plan-view.ts`, and updated `src/lib/schemas.ts` and `src/types/database.ts`.
-- Implemented authenticated `POST /api/generate-plan` (`export const maxDuration = 60;`, authenticated SSR client only, active/published deal filtering, Gemini structured JSON + strict Zod + flyer-deal validation, Zero Waste whole-package aggregation, rollback on partial failure).
-- Built 4-step wizard (`src/components/plan/plan-generator-wizard.tsx`), saved plan viewer (`src/components/plan/plan-viewer.tsx`), and wired live DB loading in `src/app/(app)/plan/page.tsx` and `src/components/plan/plan-shell.tsx`.
+---
 
-## Sprint 3.5 — Admin Menu, Whole PDF / PDF URL Import & Automated Flyer Cleanup (Done)
-- Added admin-only **"Gazetki (Admin)"** card on `/profile` and compact header shortcut (`Admin`) in `src/components/layout/mobile-shell.tsx`, both strictly gated server-side by `isAdminUser(user?.email)` + `email_confirmed_at`.
-- Added **Whole PDF (up to 40 MB)** direct upload via private Supabase Storage bucket `flyer-uploads` (`POST /api/flyers/upload-url`), bypassing Vercel's 4.5 MB body cap, plus **Direct PDF URL** import with HTTPS/DNS/redirect SSRF guard (`src/lib/flyers/pdf-fetch.ts`, `%PDF-` magic-byte check, clear Polish error when viewer links like `#page=1` return HTML).
-- Upgraded `POST /api/parse-flyer` (`export const maxDuration = 60;`, uses `getGeminiModel()` fallback `"gemini-3.5-flash"`) to parse PDFs via `@google/genai` Files API (`ai.files.upload` + polling + `createPartFromUri`) with a strict prompt skipping non-food pages (clothes, tools, homeware, chemicals), Zod validation, and `finally` cleanup of both Gemini file and Supabase Storage object. Preserved small image upload fallback (`multipart/form-data`).
-- Upgraded `/admin/flyers` (`src/components/admin/admin-flyers-client.tsx`) with quick date presets (`Pon–Śr`, `Czw–Sob`, `Pon–Sob`), 3-mode import switcher, mobile-friendly stacked deal cards (`< md`) + desktop table (`md+`), and flyer management list (`valid_to DESC`, `Aktywna` / `Wygasła` / `Zarchiwizowana` badges, Delete + batch **"Usuń wygasłe"**).
-- Created shared server-only helper `src/lib/flyers/lifecycle.ts` (`getWarsawTodayIso()`, `listManagedFlyers()`, `deleteOrArchiveFlyer()`, `cleanupExpiredFlyers()`). Safely archives flyers instead of failing with `23503` if any deal is referenced by `shopping_items`.
-- Added API routes:
-  - `POST /api/flyers/upload-url` (admin-guarded signed upload URL for `flyer-uploads`)
-  - `DELETE /api/flyers/[id]` (admin-guarded, UUID-validated, delete or archive on FK reference)
-  - `POST /api/flyers/cleanup-expired` (admin-guarded batch cleanup of expired flyers)
-  - `GET /api/cron/cleanup-flyers` (daily Vercel Cron protected by `crypto.timingSafeEqual` against `Bearer ${CRON_SECRET}`)
-- Added `vercel.json` (`0 3 * * *` cron schedule) and optional `CRON_SECRET` to `.env.example`.
-- Updated Polish i18n dictionary (`src/lib/i18n/types.ts`, `src/lib/i18n/pl.ts`).
+## Summary of Latest Steps (#5–#8)
+
+### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
+- Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
+- Added `src/lib/ai/gemini.ts` (`GEMINI_MODEL || "gemini-3.5-flash"`), `src/lib/modes.ts`, `src/lib/meal-plan-calculator.ts` (100% flyer-driven `deal_id` check + whole-package Zero Waste aggregation), `POST /api/generate-plan` (`maxDuration = 60`, authenticated SSR client only, rollback on partial insert failure).
+- Built 4-step wizard (`plan-generator-wizard.tsx`) and saved plan viewer (`plan-viewer.tsx`) on `/plan`.
+
+### Крок #6 (`7d9b89a`) — Sprint 3.5a: Admin Navigation & Automated Flyer Lifecycle
+- Added admin-only **Admin** pill in mobile header (`mobile-shell.tsx`) and **"Gazetki (Admin)"** card on `/profile`, strictly gated server-side by `isAdminUser` + `email_confirmed_at`.
+- Added `src/lib/flyers/lifecycle.ts` (lists flyers `valid_to DESC`, safely archives instead of failing with FK `23503` when referenced by `shopping_items`), `DELETE /api/flyers/[id]`, `POST /api/flyers/cleanup-expired`, `GET /api/cron/cleanup-flyers` (`CRON_SECRET` w/ `timingSafeEqual`), and `vercel.json` (`0 3 * * *`).
+- Added flyer list UI on `/admin/flyers` with **`Aktywna`**, **`Wygasła`**, **`Zarchiwizowana`** badges, per-flyer delete confirmation, and batch **"Usuń wygasłe"**.
+
+### Крок #7 (`3b62d97`) — Sprint 3.5b: Whole PDF / PDF URL Import & Gemini Files API
+- Added `POST /api/flyers/upload-url` returning signed Supabase Storage URLs for private bucket `flyer-uploads` (up to 40 MB, bypasses Vercel 4.5 MB body cap).
+- Added `src/lib/flyers/pdf-fetch.ts` (HTTPS + DNS/redirect SSRF guard, 40 MB streaming cap, `%PDF-` magic-byte check, distinct PL error for HTML viewer links like `#page=1`).
+- Upgraded `POST /api/parse-flyer` (`maxDuration = 60`, `getGeminiModel()`) to parse PDFs via `@google/genai` Files API with non-food-page skipping prompt and `finally` cleanup of both Gemini file and Supabase Storage object (image upload fallback preserved).
+- Added date presets (`Pon–Śr`, `Czw–Sob`, `Pon–Sob`), 3-mode import tabs, and responsive mobile deal cards (`< md`) on `/admin/flyers`.
+
+### Крок #8 — Sprint 3.6: Admin AI Token Usage & User Analytics
+- Created & applied `supabase/migrations/006_ai_usage_logs.sql` (private table, RLS enabled, `service_role` only, indexes on `(created_at DESC)` and `(user_id, created_at DESC)`).
+- Added optional `GEMINI_FREE_DAILY_REQUEST_LIMIT=250` and `GEMINI_FREE_DAILY_TOKEN_LIMIT=1000000` to `.env.example`.
+- Created non-blocking `logAiUsage()` (`src/lib/ai-usage.ts`) and hooked it into `POST /api/parse-flyer` (`parse_flyer`) and `POST /api/generate-plan` (`generate_plan`).
+- Added `src/lib/admin/usage.ts`, `GET /api/admin/usage?period=today|7d|30d|all&sort=tokens_desc|tokens_asc|requests_desc|recent`, shared `AdminNavTabs` (`Gazetki` | `Użytkownicy i tokeny`), and `/admin/usage` with quota progress bars, period chips, sort selector, mobile cards (`< md`), and desktop sortable table (`md+`).
+
+---
 
 ## Manual Setup & Next Checks
-1. Add `CRON_SECRET` (random string) in **Vercel Project Settings → Environment Variables** (Production) so the daily `0 3 * * *` cron job can authenticate to `GET /api/cron/cleanup-flyers`.
-2. Log in as `billymosh@gmail.com`, verify the **"Admin"** header pill and **"Gazetki (Admin)"** card on `/profile`.
-3. Test uploading a whole Biedronka/Lidl PDF (up to 40 MB) or direct HTTPS `.pdf` URL on `/admin/flyers`, check the mobile stacked cards & publish flow, and verify `Aktywna` / `Wygasła` cleanup.
-4. **Next sprint candidate (Sprint 4):** Live `shopping_items` checklist on `/shopping`, Smart Swap, and per-user daily rate limiting on `/api/generate-plan`.
+1. Add **`CRON_SECRET`** (random string) in **Vercel Project Settings → Environment Variables** (`Production`) for `GET /api/cron/cleanup-flyers`.
+2. Optionally set **`GEMINI_FREE_DAILY_REQUEST_LIMIT`** and **`GEMINI_FREE_DAILY_TOKEN_LIMIT`** in Vercel to match your Google AI Studio free-tier dashboard limits.
+3. Open `/admin/usage` to verify quota progress bars and user analytics after running a flyer parse or meal plan generation.
+4. **Next sprint candidate (Крок #9 / Sprint 4):** Live `shopping_items` checklist on `/shopping`, Smart Swap, and per-user daily rate limiting on `/api/generate-plan`.

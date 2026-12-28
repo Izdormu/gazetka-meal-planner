@@ -114,6 +114,23 @@ export type ShoppingItemRow = {
   created_at: string;
 };
 
+export type AiUsageAction =
+  | "parse_flyer"
+  | "generate_plan"
+  | "swap_meal"
+  | (string & {});
+
+export type AiUsageLogRow = {
+  id: string;
+  user_id: string | null;
+  action: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  created_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -297,6 +314,30 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      ai_usage_logs: {
+        Row: AiUsageLogRow;
+        Insert: {
+          id?: string;
+          user_id?: string | null;
+          action: string;
+          model: string;
+          input_tokens?: number;
+          output_tokens?: number;
+          total_tokens?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string | null;
+          action?: string;
+          model?: string;
+          input_tokens?: number;
+          output_tokens?: number;
+          total_tokens?: number;
+          created_at?: string;
+        };
+        Relationships: [];
       };
     };
     Views: {

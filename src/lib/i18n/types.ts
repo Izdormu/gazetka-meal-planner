@@ -310,4 +310,50 @@ export interface Dictionary {
       cleanupFailed: string;
     };
   };
+  adminTabs: {
+    flyers: string;
+    usage: string;
+  };
+  adminUsage: {
+    pageTitle: string;
+    title: string;
+    subtitle: string;
+    requestsCardTitle: string;
+    tokensCardTitle: string;
+    usedLabel: string;
+    remainingLabel: string;
+    limitLabel: string;
+    estimateNote: string;
+    periodLabel: string;
+    periods: {
+      today: string;
+      "7d": string;
+      "30d": string;
+      all: string;
+    };
+    sortLabel: string;
+    sorts: {
+      tokens_desc: string;
+      tokens_asc: string;
+      requests_desc: string;
+      recent: string;
+    };
+    refreshCta: string;
+    refreshingCta: string;
+    periodSummaryTitle: string;
+    totalUsersLabel: string;
+    totalRequestsLabel: string;
+    totalTokensLabel: string;
+    columns: {
+      user: string;
+      requests: string;
+      inputTokens: string;
+      outputTokens: string;
+      totalTokens: string;
+      lastActive: string;
+    };
+    emptyUsers: string;
+    neverActive: string;
+    loadFailed: string;
+  };
 }

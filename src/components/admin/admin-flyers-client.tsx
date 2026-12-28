@@ -1,11 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
-  ArrowLeft,
   CalendarRange,
   CheckCircle2,
   FileText,
@@ -18,6 +16,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { AdminNavTabs } from "@/components/admin/admin-nav-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -683,32 +682,11 @@ export function AdminFlyersClient({
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col gap-5 bg-background px-4 py-6 shadow-[0_0_40px_rgba(25,29,26,0.06)]">
-      {/* Top header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Link
-              id="admin-back-to-plan"
-              href="/plan"
-              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>{dict.adminFlyers.backToApp}</span>
-            </Link>
-            <Badge variant="accent">{dict.adminFlyers.eyebrow}</Badge>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            {dict.adminFlyers.title}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {dict.adminFlyers.subtitle}
-          </p>
-        </div>
-
-        <Badge variant="outline" className="py-1 font-mono text-xs">
-          {dict.adminFlyers.signedInAs}: {adminEmail}
-        </Badge>
-      </header>
+      <AdminNavTabs
+        adminEmail={adminEmail}
+        title={dict.adminFlyers.title}
+        subtitle={dict.adminFlyers.subtitle}
+      />
 
       {/* Error alert */}
       {errorMessage && (

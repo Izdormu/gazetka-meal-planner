@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createPartFromUri, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { getGeminiModel } from "@/lib/ai/gemini";
+import { logAiUsage } from "@/lib/ai-usage";
 import { requireAdminUser } from "@/lib/auth/admin";
 import {
   FLYER_UPLOADS_BUCKET,
@@ -319,9 +320,10 @@ export async function POST(request: Request) {
             }
           : await waitForGeminiFileActive(ai, uploaded.name);
 
+      const model = getGeminiModel();
       const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType);
       const response = await ai.models.generateContent({
-        model: getGeminiModel(),
+        model,
         contents: [
           {
             role: "user",
@@ -336,6 +338,13 @@ export async function POST(request: Request) {
           responseMimeType: "application/json",
           responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
         },
+      });
+
+      await logAiUsage({
+        userId: auth.userId,
+        action: "parse_flyer",
+        model,
+        usageMetadata: response.usageMetadata,
       });
 
       return validateAndRespondDeals(response.text);
@@ -414,8 +423,9 @@ export async function POST(request: Request) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
+    const model = getGeminiModel();
     const response = await ai.models.generateContent({
-      model: getGeminiModel(),
+      model,
       contents: [
         {
           role: "user",
@@ -430,6 +440,13 @@ export async function POST(request: Request) {
         responseMimeType: "application/json",
         responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
       },
+    });
+
+    await logAiUsage({
+      userId: auth.userId,
+      action: "parse_flyer",
+      model,
+      usageMetadata: response.usageMetadata,
     });
 
     return validateAndRespondDeals(response.text);

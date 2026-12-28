@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { getGeminiModel } from "@/lib/ai/gemini";
+import { logAiUsage } from "@/lib/ai-usage";
 import { getDictionary } from "@/lib/i18n";
 import { calculateWholePackageShopping } from "@/lib/meal-plan-calculator";
 import {
@@ -280,14 +281,22 @@ export async function POST(request: Request) {
   let decoded: unknown;
   try {
     const ai = new GoogleGenAI({ apiKey });
+    const model = getGeminiModel();
     const response = await ai.models.generateContent({
-      model: getGeminiModel(),
+      model,
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: {
         temperature: 0.25,
         responseMimeType: "application/json",
         responseJsonSchema: GENERATED_PLAN_JSON_SCHEMA,
       },
+    });
+
+    await logAiUsage({
+      userId: user.id,
+      action: "generate_plan",
+      model,
+      usageMetadata: response.usageMetadata,
     });
 
     const rawText = response.text?.trim();
