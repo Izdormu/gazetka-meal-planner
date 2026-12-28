@@ -214,8 +214,26 @@ export interface Dictionary {
     uploadCardTitle: string;
     uploadCardDescription: string;
     storeLabel: string;
+    datePresets: {
+      label: string;
+      monWed: string;
+      thuSat: string;
+      monSat: string;
+    };
+    inputModes: {
+      pdfFile: string;
+      pdfUrl: string;
+      images: string;
+    };
     validFromLabel: string;
     validToLabel: string;
+    pdfFileLabel: string;
+    pdfDropTitle: string;
+    pdfDropHint: string;
+    uploadingPdfCta: string;
+    pdfUrlLabel: string;
+    pdfUrlPlaceholder: string;
+    pdfUrlHint: string;
     filesLabel: string;
     filesDropTitle: string;
     filesDropHint: string;
@@ -253,6 +271,14 @@ export interface Dictionary {
       invalidFileType: string;
       fileTooLarge: string;
       totalTooLarge: string;
+      invalidPdfFile: string;
+      pdfTooLarge: string;
+      invalidPdfUrl: string;
+      urlReturnedHtml: string;
+      urlNotPdf: string;
+      urlBlocked: string;
+      urlFetchFailed: string;
+      uploadStorageFailed: string;
       invalidDateRange: string;
       parseFailed: string;
       validationFailed: string;

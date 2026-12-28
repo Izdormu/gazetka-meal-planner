@@ -1,10 +1,38 @@
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { createPartFromUri, GoogleGenAI } from "@google/genai";
+import { z } from "zod";
+import { getGeminiModel } from "@/lib/ai/gemini";
 import { requireAdminUser } from "@/lib/auth/admin";
-import { validateFlyerFiles } from "@/lib/flyer-upload";
+import {
+  FLYER_UPLOADS_BUCKET,
+  MAX_PDF_UPLOAD_BYTES,
+  STORAGE_PDF_PATH_REGEX,
+  validateFlyerFiles,
+} from "@/lib/flyer-upload";
+import {
+  fetchRemotePdfSafely,
+  hasPdfMagicBytes,
+  type RemotePdfFetchErrorCode,
+} from "@/lib/flyers/pdf-fetch";
+import { getDictionary } from "@/lib/i18n";
 import { ParsedFlyerResponseSchema, StoreSlugSchema } from "@/lib/schemas";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { StoreSlug } from "@/types/database";
 
-const GEMINI_VISION_MODEL = "gemini-3.5-flash";
+export const maxDuration = 60;
+
+const dict = getDictionary("pl");
+
+const ParseJsonRequestSchema = z.union([
+  z.object({
+    store: StoreSlugSchema,
+    storagePath: z.string().regex(STORAGE_PDF_PATH_REGEX),
+  }),
+  z.object({
+    store: StoreSlugSchema,
+    pdfUrl: z.string().trim().url(),
+  }),
+]);
 
 const FLYER_RESPONSE_JSON_SCHEMA = {
   type: "object",
@@ -46,6 +74,101 @@ const FLYER_RESPONSE_JSON_SCHEMA = {
   required: ["deals"],
 } as const;
 
+function buildFlyerPrompt(store: StoreSlug, isPdf: boolean): string {
+  const storeLabel = store === "biedronka" ? "Biedronka" : "Lidl";
+  return [
+    `You are a structured grocery flyer parser for the Polish retail store ${storeLabel}.`,
+    isPdf
+      ? "Scan ALL pages of the attached multi-page PDF flyer. SKIP every non-food page or section (clothes, footwear, homeware, kitchen appliances, furniture, garden, DIY/tools, toys, cosmetics, hygiene, cleaning chemicals, laundry detergents, pet food, flowers, plants)."
+      : "Extract all edible food and drink promotional deals visible in the attached flyer image(s).",
+    "Extract ONLY edible food and beverage deals suitable for meal planning (meat, poultry, fish, dairy, eggs, produce, bread, grains, pasta, sauces, canned goods, frozen foods, healthy snacks, pantry items).",
+    "Skip non-food items strictly — never include clothes, tools, homeware, chemicals, cosmetics, toys, pet food, or flowers.",
+    "Rules for each extracted deal:",
+    "- name: concise Polish product name (include key descriptors like 'Pierś z kurczaka' or 'Skyr naturalny').",
+    "- category: short Polish grocery aisle category (e.g. 'Warzywa i owoce', 'Mięso i ryby', 'Nabiał i jaja', 'Pieczywo', 'Produkty sypkie', 'Napoje', 'Mrożonki').",
+    "- package_weight_g: positive integer grams for one retail package (convert kg to g, l to g/ml 1:1 estimate, pieces to realistic gram weight).",
+    "- promo_price_pln: numeric promotional price per package in PLN.",
+    "- regular_price_pln: numeric regular/crossed-out price per package in PLN, or null if not shown.",
+    "- promo_condition: short Polish condition string (e.g. 'z kartą Moja Biedronka', 'przy zakupie 2 szt.', '2+1 gratis', 'Lidl Plus') or null if unconditional.",
+    "- macros_per_100g: realistic estimated nutrition per 100g as { kcal, protein, fat, carbs } (non-negative numbers).",
+    "Return valid JSON matching the requested schema.",
+  ].join("\n");
+}
+
+function mapRemotePdfError(code: RemotePdfFetchErrorCode): string {
+  switch (code) {
+    case "invalid_url":
+      return dict.adminFlyers.errors.invalidPdfUrl;
+    case "unsafe_url":
+      return dict.adminFlyers.errors.urlBlocked;
+    case "html_returned":
+      return dict.adminFlyers.errors.urlReturnedHtml;
+    case "not_pdf":
+      return dict.adminFlyers.errors.urlNotPdf;
+    case "too_large":
+      return dict.adminFlyers.errors.pdfTooLarge;
+    case "fetch_failed":
+      return dict.adminFlyers.errors.urlFetchFailed;
+  }
+}
+
+function validateAndRespondDeals(rawText: string | undefined) {
+  const trimmed = rawText?.trim();
+  if (!trimmed) {
+    return NextResponse.json(
+      { error: "Gemini returned an empty response." },
+      { status: 422 }
+    );
+  }
+
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(trimmed);
+  } catch {
+    return NextResponse.json(
+      { error: "Gemini returned invalid JSON." },
+      { status: 422 }
+    );
+  }
+
+  const validated = ParsedFlyerResponseSchema.safeParse(decoded);
+  if (!validated.success) {
+    return NextResponse.json(
+      {
+        error: "Parsed flyer output failed Zod validation.",
+        issues: validated.error.flatten(),
+      },
+      { status: 422 }
+    );
+  }
+
+  return NextResponse.json({ deals: validated.data.deals });
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitForGeminiFileActive(
+  ai: GoogleGenAI,
+  fileName: string
+): Promise<{ uri: string; mimeType: string }> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const fileInfo = await ai.files.get({ name: fileName });
+    if (fileInfo.state === "ACTIVE" && fileInfo.uri) {
+      return {
+        uri: fileInfo.uri,
+        mimeType: fileInfo.mimeType ?? "application/pdf",
+      };
+    }
+    if (fileInfo.state === "FAILED") {
+      throw new Error("Gemini Files API failed to process the uploaded PDF.");
+    }
+    await sleep(1000);
+  }
+  throw new Error("Timed out waiting for Gemini Files API PDF processing.");
+}
+
 export async function POST(request: Request) {
   const auth = await requireAdminUser();
   if (auth.status === "unconfigured") {
@@ -75,6 +198,177 @@ export async function POST(request: Request) {
     );
   }
 
+  const contentType = (request.headers.get("content-type") ?? "").toLowerCase();
+
+  // Mode A & B: JSON payload for whole PDF (Supabase Storage path or direct HTTPS PDF URL)
+  if (contentType.includes("application/json")) {
+    let jsonBody: unknown;
+    try {
+      jsonBody = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid JSON payload." },
+        { status: 400 }
+      );
+    }
+
+    const parsedJson = ParseJsonRequestSchema.safeParse(jsonBody);
+    if (!parsedJson.success) {
+      return NextResponse.json(
+        {
+          error: dict.adminFlyers.errors.invalidPdfUrl,
+          issues: parsedJson.error.flatten(),
+        },
+        { status: 400 }
+      );
+    }
+
+    const ai = new GoogleGenAI({ apiKey });
+    const admin = "storagePath" in parsedJson.data ? createAdminClient() : null;
+    const storagePathToClean =
+      "storagePath" in parsedJson.data ? parsedJson.data.storagePath : null;
+    let geminiFileName: string | null = null;
+
+    try {
+      let pdfBytes: Uint8Array;
+
+      if ("storagePath" in parsedJson.data) {
+        if (!admin) {
+          return NextResponse.json(
+            { error: "SUPABASE_SERVICE_ROLE_KEY is not configured." },
+            { status: 503 }
+          );
+        }
+
+        const { data: blob, error: downloadError } = await admin.storage
+          .from(FLYER_UPLOADS_BUCKET)
+          .download(parsedJson.data.storagePath);
+
+        if (downloadError || !blob) {
+          console.error(
+            "[parse-flyer] Failed to download PDF from storage:",
+            downloadError
+          );
+          return NextResponse.json(
+            { error: dict.adminFlyers.errors.uploadStorageFailed },
+            { status: 400 }
+          );
+        }
+
+        const downloaded = new Uint8Array(await blob.arrayBuffer());
+        if (
+          downloaded.byteLength === 0 ||
+          downloaded.byteLength > MAX_PDF_UPLOAD_BYTES
+        ) {
+          return NextResponse.json(
+            { error: dict.adminFlyers.errors.pdfTooLarge },
+            { status: 400 }
+          );
+        }
+
+        if (!hasPdfMagicBytes(downloaded)) {
+          return NextResponse.json(
+            { error: dict.adminFlyers.errors.invalidPdfFile },
+            { status: 400 }
+          );
+        }
+
+        pdfBytes = downloaded;
+      } else {
+        const fetched = await fetchRemotePdfSafely(
+          parsedJson.data.pdfUrl,
+          MAX_PDF_UPLOAD_BYTES
+        );
+        if (!fetched.ok) {
+          return NextResponse.json(
+            { error: mapRemotePdfError(fetched.code), code: fetched.code },
+            { status: 400 }
+          );
+        }
+        pdfBytes = fetched.bytes;
+      }
+
+      const uploadedBlob = new Blob(
+        [
+          pdfBytes.buffer.slice(
+            pdfBytes.byteOffset,
+            pdfBytes.byteOffset + pdfBytes.byteLength
+          ) as ArrayBuffer,
+        ],
+        { type: "application/pdf" }
+      );
+
+      const uploaded = await ai.files.upload({
+        file: uploadedBlob,
+        config: {
+          mimeType: "application/pdf",
+          displayName: `${parsedJson.data.store}-flyer.pdf`,
+        },
+      });
+
+      if (!uploaded.name) {
+        throw new Error("Gemini Files API upload returned no file name.");
+      }
+      geminiFileName = uploaded.name;
+
+      const activeFile =
+        uploaded.state === "ACTIVE" && uploaded.uri
+          ? {
+              uri: uploaded.uri,
+              mimeType: uploaded.mimeType ?? "application/pdf",
+            }
+          : await waitForGeminiFileActive(ai, uploaded.name);
+
+      const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType);
+      const response = await ai.models.generateContent({
+        model: getGeminiModel(),
+        contents: [
+          {
+            role: "user",
+            parts: [
+              filePart,
+              { text: buildFlyerPrompt(parsedJson.data.store, true) },
+            ],
+          },
+        ],
+        config: {
+          temperature: 0.1,
+          responseMimeType: "application/json",
+          responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
+        },
+      });
+
+      return validateAndRespondDeals(response.text);
+    } catch (err) {
+      console.error("[parse-flyer] Gemini PDF extraction failed:", err);
+      return NextResponse.json(
+        { error: dict.adminFlyers.errors.parseFailed },
+        { status: 500 }
+      );
+    } finally {
+      if (geminiFileName) {
+        await ai.files.delete({ name: geminiFileName }).catch((cleanupErr) => {
+          console.error(
+            "[parse-flyer] Failed to delete Gemini uploaded file:",
+            cleanupErr
+          );
+        });
+      }
+      if (storagePathToClean && admin) {
+        await admin.storage
+          .from(FLYER_UPLOADS_BUCKET)
+          .remove([storagePathToClean])
+          .catch((storageErr) => {
+            console.error(
+              "[parse-flyer] Failed to delete temporary Storage PDF:",
+              storageErr
+            );
+          });
+      }
+    }
+  }
+
+  // Mode C: Existing multipart/form-data fallback for small images/PDF (<= 4 MB total)
   let formData: FormData;
   try {
     formData = await request.formData();
@@ -109,22 +403,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const storeLabel = parsedStore.data === "biedronka" ? "Biedronka" : "Lidl";
-  const prompt = [
-    `You are a structured grocery flyer parser for the Polish retail store ${storeLabel}.`,
-    "Extract all edible food and drink promotional deals visible in the attached flyer image(s) or PDF.",
-    "Skip non-food items (cleaning supplies, clothes, tools, cosmetics, toys, pet food, flowers).",
-    "Rules for each extracted deal:",
-    "- name: concise Polish product name (include key descriptors like 'Pierś z kurczaka' or 'Skyr naturalny').",
-    "- category: short Polish grocery aisle category (e.g. 'Warzywa i owoce', 'Mięso i ryby', 'Nabiał i jaja', 'Pieczywo', 'Produkty sypkie', 'Napoje', 'Mrożonki').",
-    "- package_weight_g: positive integer grams for one retail package (convert kg to g, l to g/ml 1:1 estimate, pieces to realistic gram weight).",
-    "- promo_price_pln: numeric promotional price per package in PLN.",
-    "- regular_price_pln: numeric regular/crossed-out price per package in PLN, or null if not shown.",
-    "- promo_condition: short Polish condition string (e.g. 'z kartą Moja Biedronka', 'przy zakupie 2 szt.', '2+1 gratis', 'Lidl Plus') or null if unconditional.",
-    "- macros_per_100g: realistic estimated nutrition per 100g as { kcal, protein, fat, carbs } (non-negative numbers).",
-    "Return valid JSON matching the requested schema.",
-  ].join("\n");
-
   const inlineParts = await Promise.all(
     files.map(async (file) => ({
       inlineData: {
@@ -137,11 +415,14 @@ export async function POST(request: Request) {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const response = await ai.models.generateContent({
-      model: GEMINI_VISION_MODEL,
+      model: getGeminiModel(),
       contents: [
         {
           role: "user",
-          parts: [{ text: prompt }, ...inlineParts],
+          parts: [
+            { text: buildFlyerPrompt(parsedStore.data, false) },
+            ...inlineParts,
+          ],
         },
       ],
       config: {
@@ -151,40 +432,11 @@ export async function POST(request: Request) {
       },
     });
 
-    const rawText = response.text?.trim();
-    if (!rawText) {
-      return NextResponse.json(
-        { error: "Gemini returned an empty response." },
-        { status: 422 }
-      );
-    }
-
-    let decoded: unknown;
-    try {
-      decoded = JSON.parse(rawText);
-    } catch {
-      return NextResponse.json(
-        { error: "Gemini returned invalid JSON." },
-        { status: 422 }
-      );
-    }
-
-    const validated = ParsedFlyerResponseSchema.safeParse(decoded);
-    if (!validated.success) {
-      return NextResponse.json(
-        {
-          error: "Parsed flyer output failed Zod validation.",
-          issues: validated.error.flatten(),
-        },
-        { status: 422 }
-      );
-    }
-
-    return NextResponse.json({ deals: validated.data.deals });
+    return validateAndRespondDeals(response.text);
   } catch (err) {
     console.error("[parse-flyer] Gemini extraction failed:", err);
     return NextResponse.json(
-      { error: "Failed to parse flyer with Gemini Vision." },
+      { error: dict.adminFlyers.errors.parseFailed },
       { status: 500 }
     );
   }

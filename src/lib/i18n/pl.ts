@@ -295,12 +295,31 @@ export const plDictionary: Dictionary = {
       "Dodaj zmienne NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, ADMIN_EMAIL, GEMINI_API_KEY oraz SUPABASE_SERVICE_ROLE_KEY w .env.local lub ustawieniach Vercel.",
     uploadCardTitle: "Nowa gazetka",
     uploadCardDescription:
-      "Wybierz sklep, zakres dat promocji i wgraj od 1 do 5 plików.",
+      "Wybierz sklep, zakres dat promocji oraz sposób importu gazetki.",
     storeLabel: "Sklep",
+    datePresets: {
+      label: "Szybki zakres dat",
+      monWed: "Pon–Śr",
+      thuSat: "Czw–Sob",
+      monSat: "Pon–Sob",
+    },
+    inputModes: {
+      pdfFile: "Plik PDF (cała gazetka)",
+      pdfUrl: "Link URL do PDF",
+      images: "Zdjęcia (do 4 MB)",
+    },
     validFromLabel: "Ważna od",
     validToLabel: "Ważna do",
-    filesLabel: "Strony gazetki (JPG, PNG, WebP lub PDF)",
-    filesDropTitle: "Kliknij, aby wybrać pliki gazetki",
+    pdfFileLabel: "Plik PDF gazetki",
+    pdfDropTitle: "Kliknij, aby wybrać całą gazetkę PDF",
+    pdfDropHint: "1 plik PDF do 40 MB · bezpośredni upload przez Supabase Storage",
+    uploadingPdfCta: "Wysyłanie pliku PDF...",
+    pdfUrlLabel: "Bezpośredni link do pliku PDF",
+    pdfUrlPlaceholder: "https://.../gazetka.pdf",
+    pdfUrlHint:
+      "Wklej bezpośredni adres pliku .pdf (strony podglądu z #page=1 zwracają HTML i nie zadziałają).",
+    filesLabel: "Zdjęcia stron gazetki (JPG, PNG lub WebP)",
+    filesDropTitle: "Kliknij, aby wybrać zdjęcia",
     filesDropHint: "Maksymalnie 5 plików · łącznie do 4 MB",
     removeFileAria: "Usuń plik",
     parseCta: "Analizuj gazetkę przez Gemini AI",
@@ -333,12 +352,25 @@ export const plDictionary: Dictionary = {
       "Zapisano rekord w tabeli flyers (status: published) oraz pozycje promocyjne w tabeli deals.",
     publishAnotherCta: "Dodaj kolejną gazetkę",
     errors: {
-      tooFewFiles: "Wybierz co najmniej 1 plik (obraz lub PDF).",
+      tooFewFiles: "Wybierz co najmniej 1 plik.",
       tooManyFiles: "Możesz wgrać maksymalnie 5 plików naraz.",
       invalidFileType:
         "Nieobsługiwany typ pliku. Dozwolone są tylko JPG, PNG, WebP i PDF.",
       fileTooLarge: "Plik przekracza maksymalny rozmiar 4 MB.",
       totalTooLarge: "Łączny rozmiar plików nie może przekroczyć 4 MB.",
+      invalidPdfFile: "Wybierz poprawny plik PDF (.pdf).",
+      pdfTooLarge: "Plik PDF przekracza maksymalny rozmiar 40 MB.",
+      invalidPdfUrl:
+        "Podaj poprawny, bezpośredni adres HTTPS do pliku PDF (https://...).",
+      urlReturnedHtml:
+        "Ten link prowadzi do strony HTML (np. przeglądarki #page=1), a nie bezpośrednio do pliku PDF. Pobierz gazetkę jako PDF i wgraj ją w zakładce „Plik PDF”.",
+      urlNotPdf: "Podany adres nie zwraca poprawnego pliku PDF.",
+      urlBlocked:
+        "Ten adres URL został zablokowany ze względów bezpieczeństwa (dozwolone tylko publiczne adresy HTTPS).",
+      urlFetchFailed:
+        "Nie udało się pobrać pliku PDF z podanego linku. Sprawdź adres lub wgraj plik bezpośrednio.",
+      uploadStorageFailed:
+        "Nie udało się przesłać pliku PDF do Supabase Storage.",
       invalidDateRange:
         "Data zakończenia promocji nie może być wcześniejsza niż data rozpoczęcia.",
       parseFailed: "Nie udało się odczytać promocji z gazetki.",

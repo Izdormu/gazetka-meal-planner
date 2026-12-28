@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   FileText,
   Image as ImageIcon,
+  Link2,
+  Loader2,
   Plus,
   Send,
   Sparkles,
@@ -29,17 +31,44 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ManagedFlyerSummary } from "@/lib/flyers/lifecycle";
 import {
-  ALLOWED_FLYER_ACCEPT,
+  ALLOWED_IMAGE_ACCEPT,
+  ALLOWED_PDF_ACCEPT,
   type FlyerFileValidationErrorCode,
   MAX_FLYER_FILES,
   validateFlyerFiles,
+  validateWholePdfFile,
 } from "@/lib/flyer-upload";
 import { getDictionary } from "@/lib/i18n";
 import { type ParsedDeal, PublishFlyerRequestSchema } from "@/lib/schemas";
+import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { FlyerRow, StoreSlug } from "@/types/database";
 
 const dict = getDictionary("pl");
+
+type ImportMode = "pdfFile" | "pdfUrl" | "images";
+
+function computeDateRangePreset(
+  todayIso: string,
+  preset: "monWed" | "thuSat" | "monSat"
+): { from: string; to: string } {
+  const base = new Date(`${todayIso}T00:00:00.000Z`);
+  // Convert JS day (0=Sun..6=Sat) to Monday offset (Mon=0..Sun=6)
+  const day = base.getUTCDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const monday = new Date(base.getTime());
+  monday.setUTCDate(base.getUTCDate() + diffToMonday);
+
+  const fmt = (offsetDays: number) => {
+    const d = new Date(monday.getTime());
+    d.setUTCDate(monday.getUTCDate() + offsetDays);
+    return d.toISOString().slice(0, 10);
+  };
+
+  if (preset === "monWed") return { from: fmt(0), to: fmt(2) };
+  if (preset === "thuSat") return { from: fmt(3), to: fmt(5) };
+  return { from: fmt(0), to: fmt(5) };
+}
 
 type EditableDealRow = {
   key: string;
@@ -136,10 +165,14 @@ export function AdminFlyersClient({
   const router = useRouter();
   const rowCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const [store, setStore] = useState<StoreSlug>("biedronka");
   const [validFrom, setValidFrom] = useState(defaultValidFrom);
   const [validTo, setValidTo] = useState(defaultValidTo);
+  const [importMode, setImportMode] = useState<ImportMode>("pdfFile");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfUrl, setPdfUrl] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [rows, setRows] = useState<EditableDealRow[]>([]);
   const [flyers, setFlyers] = useState<ManagedFlyerSummary[]>(initialFlyers);
@@ -148,6 +181,7 @@ export function AdminFlyersClient({
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [isCleaningExpired, setIsCleaningExpired] = useState(false);
   const [listNotice, setListNotice] = useState<string | null>(null);
+  const [isUploadingPdf, setIsUploadingPdf] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -159,6 +193,34 @@ export function AdminFlyersClient({
   function nextRowKey(): string {
     rowCounterRef.current += 1;
     return `deal-row-${rowCounterRef.current}`;
+  }
+
+  function applyDatePreset(preset: "monWed" | "thuSat" | "monSat") {
+    const range = computeDateRangePreset(todayIso, preset);
+    setValidFrom(range.from);
+    setValidTo(range.to);
+    setErrorMessage(null);
+  }
+
+  function handlePdfFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0] ?? null;
+    if (!selected) return;
+
+    const validation = validateWholePdfFile(selected);
+    if (!validation.ok) {
+      setErrorMessage(
+        validation.code === "file_too_large"
+          ? dict.adminFlyers.errors.pdfTooLarge
+          : dict.adminFlyers.errors.invalidPdfFile
+      );
+      event.target.value = "";
+      return;
+    }
+
+    setErrorMessage(null);
+    setPublishResult(null);
+    setPdfFile(selected);
+    event.target.value = "";
   }
 
   function handleFilesSelected(event: React.ChangeEvent<HTMLInputElement>) {
@@ -215,6 +277,162 @@ export function AdminFlyersClient({
       return;
     }
 
+    if (importMode === "pdfFile") {
+      if (!pdfFile) {
+        setErrorMessage(dict.adminFlyers.errors.tooFewFiles);
+        return;
+      }
+
+      const validation = validateWholePdfFile(pdfFile);
+      if (!validation.ok) {
+        setErrorMessage(
+          validation.code === "file_too_large"
+            ? dict.adminFlyers.errors.pdfTooLarge
+            : dict.adminFlyers.errors.invalidPdfFile
+        );
+        return;
+      }
+
+      setIsUploadingPdf(true);
+      let storagePath: string;
+      try {
+        const signRes = await fetch("/api/flyers/upload-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: pdfFile.name,
+            fileSize: pdfFile.size,
+            mimeType: pdfFile.type || "application/pdf",
+          }),
+        });
+        const signPayload = (await signRes.json().catch(() => null)) as {
+          bucket?: string;
+          storagePath?: string;
+          token?: string;
+          signedUrl?: string;
+          error?: string;
+        } | null;
+
+        if (
+          !signRes.ok ||
+          !signPayload?.bucket ||
+          !signPayload.storagePath ||
+          !signPayload.token ||
+          !signPayload.signedUrl
+        ) {
+          setErrorMessage(
+            signPayload?.error || dict.adminFlyers.errors.uploadStorageFailed
+          );
+          return;
+        }
+
+        const supabase = createClient();
+        if (supabase) {
+          const { error: uploadError } = await supabase.storage
+            .from(signPayload.bucket)
+            .uploadToSignedUrl(
+              signPayload.storagePath,
+              signPayload.token,
+              pdfFile,
+              { contentType: "application/pdf" }
+            );
+          if (uploadError) {
+            setErrorMessage(dict.adminFlyers.errors.uploadStorageFailed);
+            return;
+          }
+        } else {
+          const putRes = await fetch(signPayload.signedUrl, {
+            method: "PUT",
+            headers: { "Content-Type": "application/pdf" },
+            body: pdfFile,
+          });
+          if (!putRes.ok) {
+            setErrorMessage(dict.adminFlyers.errors.uploadStorageFailed);
+            return;
+          }
+        }
+
+        storagePath = signPayload.storagePath;
+      } catch {
+        setErrorMessage(dict.adminFlyers.errors.uploadStorageFailed);
+        return;
+      } finally {
+        setIsUploadingPdf(false);
+      }
+
+      setIsParsing(true);
+      try {
+        const response = await fetch("/api/parse-flyer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ store, storagePath }),
+        });
+
+        const payload = (await response.json().catch(() => null)) as {
+          deals?: ParsedDeal[];
+          error?: string;
+        } | null;
+
+        if (!response.ok || !payload?.deals) {
+          setErrorMessage(
+            payload?.error || dict.adminFlyers.errors.parseFailed
+          );
+          return;
+        }
+
+        setRows(payload.deals.map((deal) => toEditableRow(deal, nextRowKey())));
+      } catch {
+        setErrorMessage(dict.adminFlyers.errors.parseFailed);
+      } finally {
+        setIsParsing(false);
+      }
+      return;
+    }
+
+    if (importMode === "pdfUrl") {
+      const trimmedUrl = pdfUrl.trim();
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(trimmedUrl);
+      } catch {
+        setErrorMessage(dict.adminFlyers.errors.invalidPdfUrl);
+        return;
+      }
+      if (parsedUrl.protocol !== "https:") {
+        setErrorMessage(dict.adminFlyers.errors.invalidPdfUrl);
+        return;
+      }
+
+      setIsParsing(true);
+      try {
+        const response = await fetch("/api/parse-flyer", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ store, pdfUrl: trimmedUrl }),
+        });
+
+        const payload = (await response.json().catch(() => null)) as {
+          deals?: ParsedDeal[];
+          error?: string;
+        } | null;
+
+        if (!response.ok || !payload?.deals) {
+          setErrorMessage(
+            payload?.error || dict.adminFlyers.errors.parseFailed
+          );
+          return;
+        }
+
+        setRows(payload.deals.map((deal) => toEditableRow(deal, nextRowKey())));
+      } catch {
+        setErrorMessage(dict.adminFlyers.errors.parseFailed);
+      } finally {
+        setIsParsing(false);
+      }
+      return;
+    }
+
+    // Fallback: small images upload
     const validation = validateFlyerFiles(files);
     if (!validation.ok) {
       setErrorMessage(fileErrorMessage(validation.code));
@@ -446,12 +664,21 @@ export function AdminFlyersClient({
   const expiredTotalCount = flyers.filter((item) => item.is_expired).length;
 
   function resetForAnotherFlyer() {
+    setPdfFile(null);
+    setPdfUrl("");
     setFiles([]);
     setRows([]);
     setPublishResult(null);
     setErrorMessage(null);
   }
 
+  const isBusy = isUploadingPdf || isParsing || isPublishing;
+  const canParse =
+    importMode === "pdfFile"
+      ? Boolean(pdfFile)
+      : importMode === "pdfUrl"
+        ? pdfUrl.trim().length > 0
+        : files.length > 0;
   const totalSelectedBytes = files.reduce((sum, file) => sum + file.size, 0);
 
   return (
@@ -603,80 +830,226 @@ export function AdminFlyersClient({
             </div>
           </div>
 
-          {/* File picker */}
-          <div className="space-y-2">
-            <Label htmlFor="admin-flyer-files">
-              {dict.adminFlyers.filesLabel}
-            </Label>
-            <input
-              ref={fileInputRef}
-              id="admin-flyer-files"
-              type="file"
-              accept={ALLOWED_FLYER_ACCEPT}
-              multiple
-              onChange={handleFilesSelected}
-              className="sr-only"
-            />
-            <button
-              id="admin-file-dropzone"
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border bg-secondary/40 px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-accent/35 cursor-pointer"
-            >
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-card text-primary shadow-2xs">
-                <Upload className="h-5 w-5" />
-              </span>
-              <span className="text-sm font-semibold text-foreground">
-                {dict.adminFlyers.filesDropTitle}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {dict.adminFlyers.filesDropHint}
-              </span>
-            </button>
-
-            {files.length > 0 && (
-              <div className="space-y-2 pt-1">
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
-                  <span>
-                    {files.length} / {MAX_FLYER_FILES}
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {formatBytes(totalSelectedBytes)}
-                  </span>
-                </div>
-                <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {files.map((file, index) => (
-                    <li
-                      key={`${file.name}-${file.size}-${index}`}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        {file.type === "application/pdf" ? (
-                          <FileText className="h-4 w-4 shrink-0 text-savings" />
-                        ) : (
-                          <ImageIcon className="h-4 w-4 shrink-0 text-primary" />
-                        )}
-                        <span className="truncate font-medium text-foreground">
-                          {file.name}
-                        </span>
-                        <span className="shrink-0 font-mono text-muted-foreground">
-                          {formatBytes(file.size)}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeFile(index)}
-                        aria-label={`${dict.adminFlyers.removeFileAria}: ${file.name}`}
-                        className="rounded-lg p-1 text-muted-foreground hover:bg-secondary hover:text-destructive cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+          {/* Quick date preset chips */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              {dict.adminFlyers.datePresets.label}:
+            </span>
+            {(
+              [
+                { id: "monWed", label: dict.adminFlyers.datePresets.monWed },
+                { id: "thuSat", label: dict.adminFlyers.datePresets.thuSat },
+                { id: "monSat", label: dict.adminFlyers.datePresets.monSat },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                id={`admin-date-preset-${preset.id}`}
+                type="button"
+                onClick={() => applyDatePreset(preset.id)}
+                className="rounded-full border border-border bg-secondary/60 px-3 py-1 text-xs font-semibold text-foreground transition-colors hover:border-primary/40 hover:bg-accent hover:text-primary cursor-pointer"
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
+
+          {/* Import mode switcher */}
+          <div className="grid grid-cols-1 gap-2 rounded-2xl bg-secondary/65 p-1.5 sm:grid-cols-3">
+            {(
+              [
+                {
+                  id: "pdfFile" as const,
+                  label: dict.adminFlyers.inputModes.pdfFile,
+                  icon: FileText,
+                },
+                {
+                  id: "pdfUrl" as const,
+                  label: dict.adminFlyers.inputModes.pdfUrl,
+                  icon: Link2,
+                },
+                {
+                  id: "images" as const,
+                  label: dict.adminFlyers.inputModes.images,
+                  icon: ImageIcon,
+                },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const active = importMode === id;
+              return (
+                <button
+                  key={id}
+                  id={`admin-import-mode-${id}`}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setImportMode(id);
+                    setErrorMessage(null);
+                  }}
+                  className={cn(
+                    "flex h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-all cursor-pointer",
+                    active
+                      ? "bg-card text-primary shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Mode A: Whole PDF via Supabase Storage */}
+          {importMode === "pdfFile" && (
+            <div className="space-y-2">
+              <Label htmlFor="admin-flyer-pdf">
+                {dict.adminFlyers.pdfFileLabel}
+              </Label>
+              <input
+                ref={pdfInputRef}
+                id="admin-flyer-pdf"
+                type="file"
+                accept={ALLOWED_PDF_ACCEPT}
+                onChange={handlePdfFileSelected}
+                className="sr-only"
+              />
+              <button
+                id="admin-pdf-dropzone"
+                type="button"
+                onClick={() => pdfInputRef.current?.click()}
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border bg-secondary/40 px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-accent/35 cursor-pointer"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-card text-savings shadow-2xs">
+                  <FileText className="h-5 w-5" />
+                </span>
+                <span className="text-sm font-semibold text-foreground">
+                  {dict.adminFlyers.pdfDropTitle}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {dict.adminFlyers.pdfDropHint}
+                </span>
+              </button>
+
+              {pdfFile && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-xs">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <FileText className="h-4 w-4 shrink-0 text-savings" />
+                    <span className="truncate font-medium text-foreground">
+                      {pdfFile.name}
+                    </span>
+                    <span className="shrink-0 font-mono text-muted-foreground">
+                      {formatBytes(pdfFile.size)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPdfFile(null)}
+                    aria-label={`${dict.adminFlyers.removeFileAria}: ${pdfFile.name}`}
+                    className="rounded-lg p-1 text-muted-foreground hover:bg-secondary hover:text-destructive cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Mode B: Direct HTTPS PDF URL */}
+          {importMode === "pdfUrl" && (
+            <div className="space-y-2">
+              <Label htmlFor="admin-flyer-pdf-url">
+                {dict.adminFlyers.pdfUrlLabel}
+              </Label>
+              <Input
+                id="admin-flyer-pdf-url"
+                type="url"
+                inputMode="url"
+                placeholder={dict.adminFlyers.pdfUrlPlaceholder}
+                value={pdfUrl}
+                onChange={(e) => {
+                  setPdfUrl(e.target.value);
+                  setErrorMessage(null);
+                }}
+              />
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {dict.adminFlyers.pdfUrlHint}
+              </p>
+            </div>
+          )}
+
+          {/* Mode C: Existing small images fallback */}
+          {importMode === "images" && (
+            <div className="space-y-2">
+              <Label htmlFor="admin-flyer-files">
+                {dict.adminFlyers.filesLabel}
+              </Label>
+              <input
+                ref={fileInputRef}
+                id="admin-flyer-files"
+                type="file"
+                accept={ALLOWED_IMAGE_ACCEPT}
+                multiple
+                onChange={handleFilesSelected}
+                className="sr-only"
+              />
+              <button
+                id="admin-file-dropzone"
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border bg-secondary/40 px-4 py-6 text-center transition-colors hover:border-primary/50 hover:bg-accent/35 cursor-pointer"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-card text-primary shadow-2xs">
+                  <Upload className="h-5 w-5" />
+                </span>
+                <span className="text-sm font-semibold text-foreground">
+                  {dict.adminFlyers.filesDropTitle}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {dict.adminFlyers.filesDropHint}
+                </span>
+              </button>
+
+              {files.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>
+                      {files.length} / {MAX_FLYER_FILES}
+                    </span>
+                    <span className="font-mono tabular-nums">
+                      {formatBytes(totalSelectedBytes)}
+                    </span>
+                  </div>
+                  <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {files.map((file, index) => (
+                      <li
+                        key={`${file.name}-${file.size}-${index}`}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <ImageIcon className="h-4 w-4 shrink-0 text-primary" />
+                          <span className="truncate font-medium text-foreground">
+                            {file.name}
+                          </span>
+                          <span className="shrink-0 font-mono text-muted-foreground">
+                            {formatBytes(file.size)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFile(index)}
+                          aria-label={`${dict.adminFlyers.removeFileAria}: ${file.name}`}
+                          className="rounded-lg p-1 text-muted-foreground hover:bg-secondary hover:text-destructive cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Actions */}
           <div className="flex flex-col gap-2 sm:flex-row">
@@ -685,14 +1058,20 @@ export function AdminFlyersClient({
               type="button"
               size="lg"
               className="flex-1"
-              disabled={isParsing || isPublishing || files.length === 0}
+              disabled={isBusy || !canParse}
               onClick={handleParse}
             >
-              <Sparkles className="h-4 w-4" />
+              {isUploadingPdf || isParsing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" />
+              )}
               <span>
-                {isParsing
-                  ? dict.adminFlyers.parsingCta
-                  : dict.adminFlyers.parseCta}
+                {isUploadingPdf
+                  ? dict.adminFlyers.uploadingPdfCta
+                  : isParsing
+                    ? dict.adminFlyers.parsingCta
+                    : dict.adminFlyers.parseCta}
               </span>
             </Button>
             <Button
@@ -700,7 +1079,7 @@ export function AdminFlyersClient({
               type="button"
               variant="outline"
               size="lg"
-              disabled={isParsing || isPublishing}
+              disabled={isBusy}
               onClick={addManualRow}
             >
               <Plus className="h-4 w-4" />
@@ -735,7 +1114,190 @@ export function AdminFlyersClient({
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="overflow-x-auto rounded-xl border border-border">
+            {/* Mobile stacked editable cards (< md) */}
+            <div className="space-y-3 md:hidden">
+              {rows.map((row, idx) => (
+                <div
+                  key={`mobile-${row.key}`}
+                  className="space-y-3 rounded-2xl border border-border bg-background p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-muted-foreground">
+                      #{idx + 1}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeRow(row.key)}
+                      aria-label={dict.adminFlyers.removeRowAria}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-destructive cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">
+                      {dict.adminFlyers.columns.name}
+                    </Label>
+                    <Input
+                      value={row.name}
+                      onChange={(e) =>
+                        updateRow(row.key, "name", e.target.value)
+                      }
+                      className="h-10 rounded-lg text-sm"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <Label className="text-xs">
+                        {dict.adminFlyers.columns.category}
+                      </Label>
+                      <Input
+                        value={row.category}
+                        onChange={(e) =>
+                          updateRow(row.key, "category", e.target.value)
+                        }
+                        className="h-9 rounded-lg text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">
+                        {dict.adminFlyers.columns.weightG}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={row.package_weight_g}
+                        onChange={(e) =>
+                          updateRow(row.key, "package_weight_g", e.target.value)
+                        }
+                        className="h-9 rounded-lg font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <Label className="text-xs">
+                        {dict.adminFlyers.columns.promoPrice}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={row.promo_price_pln}
+                        onChange={(e) =>
+                          updateRow(row.key, "promo_price_pln", e.target.value)
+                        }
+                        className="h-9 rounded-lg font-mono text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">
+                        {dict.adminFlyers.columns.regularPrice}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        placeholder={dict.adminFlyers.regularPricePlaceholder}
+                        value={row.regular_price_pln}
+                        onChange={(e) =>
+                          updateRow(
+                            row.key,
+                            "regular_price_pln",
+                            e.target.value
+                          )
+                        }
+                        className="h-9 rounded-lg font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">
+                      {dict.adminFlyers.columns.condition}
+                    </Label>
+                    <Input
+                      placeholder={dict.adminFlyers.conditionPlaceholder}
+                      value={row.promo_condition}
+                      onChange={(e) =>
+                        updateRow(row.key, "promo_condition", e.target.value)
+                      }
+                      className="h-9 rounded-lg text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">
+                        {dict.adminFlyers.columns.kcal}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={row.kcal}
+                        onChange={(e) =>
+                          updateRow(row.key, "kcal", e.target.value)
+                        }
+                        className="h-9 rounded-lg px-2 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">
+                        {dict.adminFlyers.columns.protein}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.1"
+                        value={row.protein}
+                        onChange={(e) =>
+                          updateRow(row.key, "protein", e.target.value)
+                        }
+                        className="h-9 rounded-lg px-2 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">
+                        {dict.adminFlyers.columns.fat}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.1"
+                        value={row.fat}
+                        onChange={(e) =>
+                          updateRow(row.key, "fat", e.target.value)
+                        }
+                        className="h-9 rounded-lg px-2 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] text-muted-foreground">
+                        {dict.adminFlyers.columns.carbs}
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.1"
+                        value={row.carbs}
+                        onChange={(e) =>
+                          updateRow(row.key, "carbs", e.target.value)
+                        }
+                        className="h-9 rounded-lg px-2 font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop editable table (>= md) */}
+            <div className="hidden overflow-x-auto rounded-xl border border-border md:block">
               <table className="w-full min-w-[920px] border-collapse text-left text-xs">
                 <thead className="bg-secondary/70 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <tr>
