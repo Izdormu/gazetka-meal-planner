@@ -1,0 +1,439 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Check,
+  Globe,
+  LogIn,
+  LogOut,
+  Minus,
+  Plus,
+  Store,
+  UserRound,
+  X,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { getDictionary } from "@/lib/i18n";
+import { createClient } from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
+import type { StoreSlug, UniversalMode, UserProfileRow } from "@/types/database";
+
+const dict = getDictionary("pl");
+
+const STORES: StoreSlug[] = ["biedronka", "lidl"];
+
+const MODES: UniversalMode[] = [
+  "budget",
+  "high_protein",
+  "airfryer_15min",
+  "student",
+  "vegetarian",
+];
+
+interface ProfileShellProps {
+  userId: string | null;
+  userEmail: string | null;
+  initialProfile: UserProfileRow | null;
+}
+
+export function ProfileShell({
+  userId,
+  userEmail,
+  initialProfile,
+}: ProfileShellProps) {
+  const router = useRouter();
+  const [preferredStores, setPreferredStores] = useState<StoreSlug[]>(
+    initialProfile?.preferred_stores?.length
+      ? initialProfile.preferred_stores
+      : ["biedronka", "lidl"]
+  );
+  const [defaultMode, setDefaultMode] = useState<UniversalMode>(
+    initialProfile?.default_mode ?? "budget"
+  );
+  const [householdSize, setHouseholdSize] = useState<number>(
+    initialProfile?.household_size ?? 1
+  );
+  const [weeklyBudget, setWeeklyBudget] = useState<string>(
+    initialProfile?.weekly_budget_pln
+      ? String(initialProfile.weekly_budget_pln)
+      : ""
+  );
+  const [excludedIngredients, setExcludedIngredients] = useState<string[]>(
+    initialProfile?.excluded_ingredients ?? []
+  );
+  const [newExclusion, setNewExclusion] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  function toggleStore(store: StoreSlug) {
+    setPreferredStores((prev) => {
+      if (prev.includes(store)) {
+        // Keep at least one store selected
+        if (prev.length === 1) return prev;
+        return prev.filter((item) => item !== store);
+      }
+      return [...prev, store];
+    });
+    setStatusMessage(null);
+  }
+
+  function addExclusion() {
+    const trimmed = newExclusion.trim();
+    if (!trimmed) return;
+    if (!excludedIngredients.includes(trimmed)) {
+      setExcludedIngredients((prev) => [...prev, trimmed]);
+    }
+    setNewExclusion("");
+    setStatusMessage(null);
+  }
+
+  function removeExclusion(item: string) {
+    setExcludedIngredients((prev) => prev.filter((x) => x !== item));
+    setStatusMessage(null);
+  }
+
+  async function handleSave() {
+    setIsSaving(true);
+    setStatusMessage(null);
+
+    const parsedBudget = weeklyBudget.trim()
+      ? Number(weeklyBudget.replace(",", "."))
+      : null;
+
+    if (userId) {
+      const supabase = createClient();
+      if (supabase) {
+        const { error } = await supabase.from("user_profiles").upsert({
+          user_id: userId,
+          preferred_stores: preferredStores,
+          default_mode: defaultMode,
+          excluded_ingredients: excludedIngredients,
+          household_size: householdSize,
+          weekly_budget_pln:
+            parsedBudget && !Number.isNaN(parsedBudget) && parsedBudget > 0
+              ? parsedBudget
+              : null,
+        });
+
+        setIsSaving(false);
+        if (error) {
+          setStatusMessage(dict.auth.genericAuthError);
+          return;
+        }
+        setStatusMessage(dict.profile.savedSuccess);
+        router.refresh();
+        return;
+      }
+    }
+
+    setIsSaving(false);
+    setStatusMessage(dict.profile.savedLocallyHint);
+  }
+
+  async function handleSignOut() {
+    setIsSigningOut(true);
+    const supabase = createClient();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    router.refresh();
+    setIsSigningOut(false);
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <section className="space-y-1.5">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">
+          {dict.profile.title}
+        </h1>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {dict.profile.subtitle}
+        </p>
+      </section>
+
+      {/* Account section */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-primary">
+              <UserRound className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <CardTitle>
+                {userEmail ? dict.profile.signedInAs : dict.profile.guestTitle}
+              </CardTitle>
+              <CardDescription className="truncate">
+                {userEmail ?? dict.profile.guestDescription}
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {userEmail ? (
+            <Button
+              id="profile-signout-button"
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={isSigningOut}
+              onClick={handleSignOut}
+            >
+              <LogOut className="h-4 w-4" />
+              <span>
+                {isSigningOut
+                  ? dict.profile.signingOut
+                  : dict.profile.signOutCta}
+              </span>
+            </Button>
+          ) : (
+            <Link
+              id="profile-signin-link"
+              href="/login"
+              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-[#155738]"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>{dict.profile.signInCta}</span>
+            </Link>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Store & mode preferences */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <Store className="h-4 w-4 text-primary" />
+            <span>{dict.profile.storesTitle}</span>
+          </CardTitle>
+          <CardDescription>{dict.profile.storesHint}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="grid grid-cols-2 gap-2.5">
+            {STORES.map((store) => {
+              const active = preferredStores.includes(store);
+              return (
+                <button
+                  key={store}
+                  id={`profile-store-${store}`}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleStore(store)}
+                  className={cn(
+                    "flex h-12 items-center justify-between rounded-xl border px-3.5 text-sm font-semibold transition-all cursor-pointer",
+                    active
+                      ? "border-primary bg-accent/60 text-foreground"
+                      : "border-border bg-card text-muted-foreground hover:bg-secondary/50"
+                  )}
+                >
+                  <span>{dict.stores[store]}</span>
+                  {active && <Check className="h-4 w-4 text-primary" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <Separator />
+
+          {/* Default Universal Mode */}
+          <div className="space-y-2.5">
+            <Label>{dict.profile.defaultModeTitle}</Label>
+            <div className="flex flex-wrap gap-2">
+              {MODES.map((mode) => {
+                const active = defaultMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    id={`profile-mode-${mode}`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setDefaultMode(mode);
+                      setStatusMessage(null);
+                    }}
+                    className={cn(
+                      "rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                      active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-card text-foreground hover:bg-secondary"
+                    )}
+                  >
+                    {dict.modes[mode].label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <Separator />
+
+          {/* Household size & weekly budget */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label>{dict.profile.householdTitle}</Label>
+              <div className="flex h-11 items-center justify-between rounded-xl border border-input bg-card px-2">
+                <button
+                  id="household-decrease"
+                  type="button"
+                  aria-label={dict.profile.decreaseHouseholdAria}
+                  onClick={() =>
+                    setHouseholdSize((prev) => Math.max(1, prev - 1))
+                  }
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground hover:bg-secondary cursor-pointer"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <span className="font-mono text-sm font-semibold tabular-nums">
+                  {householdSize} {dict.profile.householdUnit}
+                </span>
+                <button
+                  id="household-increase"
+                  type="button"
+                  aria-label={dict.profile.increaseHouseholdAria}
+                  onClick={() =>
+                    setHouseholdSize((prev) => Math.min(12, prev + 1))
+                  }
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground hover:bg-secondary cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="weekly-budget-input">
+                {dict.profile.budgetTitle}
+              </Label>
+              <Input
+                id="weekly-budget-input"
+                type="number"
+                min={1}
+                step="10"
+                inputMode="decimal"
+                placeholder={dict.profile.budgetPlaceholder}
+                value={weeklyBudget}
+                onChange={(e) => {
+                  setWeeklyBudget(e.target.value);
+                  setStatusMessage(null);
+                }}
+              />
+            </div>
+          </div>
+
+          <Separator />
+
+          {/* Excluded ingredients */}
+          <div className="space-y-2.5">
+            <div className="space-y-1">
+              <Label htmlFor="excluded-ingredient-input">
+                {dict.profile.excludedTitle}
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                {dict.profile.excludedHint}
+              </p>
+            </div>
+
+            <div className="flex gap-2">
+              <Input
+                id="excluded-ingredient-input"
+                value={newExclusion}
+                onChange={(e) => setNewExclusion(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addExclusion();
+                  }
+                }}
+                placeholder={dict.profile.excludedPlaceholder}
+              />
+              <Button
+                id="add-exclusion-button"
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={addExclusion}
+                aria-label={dict.profile.addExclusionAria}
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {excludedIngredients.length === 0 ? (
+                <span className="text-xs text-muted-foreground">
+                  {dict.profile.excludedEmpty}
+                </span>
+              ) : (
+                excludedIngredients.map((item) => (
+                  <Badge key={item} variant="secondary" className="gap-1 py-1">
+                    <span>{item}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeExclusion(item)}
+                      className="rounded-full p-0.5 hover:bg-border cursor-pointer"
+                      aria-label={item}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </Badge>
+                ))
+              )}
+            </div>
+          </div>
+
+          <Button
+            id="save-preferences-button"
+            type="button"
+            className="w-full"
+            disabled={isSaving}
+            onClick={handleSave}
+          >
+            {dict.profile.savePreferencesCta}
+          </Button>
+
+          {statusMessage && (
+            <p
+              role="status"
+              className="rounded-xl bg-accent px-3.5 py-2.5 text-xs leading-relaxed text-accent-foreground"
+            >
+              {statusMessage}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Language selector (PL active, UA ready) */}
+      <Card>
+        <CardContent className="flex items-center justify-between p-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-secondary text-foreground">
+              <Globe className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                {dict.profile.languageTitle}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {dict.profile.languageUkrainianSoon}
+              </p>
+            </div>
+          </div>
+          <Badge variant="accent">{dict.profile.languagePolish}</Badge>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

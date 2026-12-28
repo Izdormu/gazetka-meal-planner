@@ -1,0 +1,303 @@
+export type StoreSlug = "biedronka" | "lidl";
+
+export type FlyerStatus = "draft" | "active" | "archived";
+
+export type UniversalMode =
+  | "high_protein"
+  | "airfryer_15min"
+  | "budget"
+  | "student"
+  | "vegetarian";
+
+export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
+
+export type PantryStaple = "salt" | "pepper" | "oil" | "water";
+
+export type Macros = {
+  kcal: number;
+  protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+};
+
+export type RecipeStep = {
+  step_number: number;
+  instruction: string;
+};
+
+export type IngredientUsed = {
+  /** References deals.id when sourced from an active flyer; null only for basic pantry staples. */
+  deal_id: string | null;
+  pantry_staple?: PantryStaple;
+  name: string;
+  amount_g: number;
+};
+
+export type FlyerRow = {
+  id: string;
+  store: StoreSlug;
+  valid_from: string;
+  valid_to: string;
+  status: FlyerStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DealRow = {
+  id: string;
+  flyer_id: string;
+  name: string;
+  category: string;
+  package_weight_g: number;
+  promo_price_pln: number;
+  regular_price_pln: number | null;
+  promo_condition: string | null;
+  macros_per_100g: Macros;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UserProfileRow = {
+  user_id: string;
+  preferred_stores: StoreSlug[];
+  default_mode: UniversalMode;
+  excluded_ingredients: string[];
+  household_size: number;
+  weekly_budget_pln: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MealPlanRow = {
+  id: string;
+  user_id: string;
+  days_count: number;
+  mode: UniversalMode;
+  total_estimated_pln: number;
+  total_saved_pln: number;
+  created_at: string;
+};
+
+export type MealRow = {
+  id: string;
+  plan_id: string;
+  day_number: number;
+  meal_type: MealType;
+  title: string;
+  prep_time_min: number;
+  recipe_steps: RecipeStep[];
+  ingredients_used: IngredientUsed[];
+  macros: Macros;
+  created_at: string;
+};
+
+export type ShoppingItemRow = {
+  id: string;
+  plan_id: string;
+  deal_id: string;
+  packages_count: number;
+  aisle_category: string;
+  is_bought: boolean;
+  already_at_home: boolean;
+  created_at: string;
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      flyers: {
+        Row: FlyerRow;
+        Insert: {
+          id?: string;
+          store: StoreSlug;
+          valid_from: string;
+          valid_to: string;
+          status?: FlyerStatus;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          store?: StoreSlug;
+          valid_from?: string;
+          valid_to?: string;
+          status?: FlyerStatus;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      deals: {
+        Row: DealRow;
+        Insert: {
+          id?: string;
+          flyer_id: string;
+          name: string;
+          category: string;
+          package_weight_g: number;
+          promo_price_pln: number;
+          regular_price_pln?: number | null;
+          promo_condition?: string | null;
+          macros_per_100g?: Macros;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          flyer_id?: string;
+          name?: string;
+          category?: string;
+          package_weight_g?: number;
+          promo_price_pln?: number;
+          regular_price_pln?: number | null;
+          promo_condition?: string | null;
+          macros_per_100g?: Macros;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "deals_flyer_id_fkey";
+            columns: ["flyer_id"];
+            isOneToOne: false;
+            referencedRelation: "flyers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      user_profiles: {
+        Row: UserProfileRow;
+        Insert: {
+          user_id: string;
+          preferred_stores?: StoreSlug[];
+          default_mode?: UniversalMode;
+          excluded_ingredients?: string[];
+          household_size?: number;
+          weekly_budget_pln?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          preferred_stores?: StoreSlug[];
+          default_mode?: UniversalMode;
+          excluded_ingredients?: string[];
+          household_size?: number;
+          weekly_budget_pln?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      meal_plans: {
+        Row: MealPlanRow;
+        Insert: {
+          id?: string;
+          user_id: string;
+          days_count?: number;
+          mode: UniversalMode;
+          total_estimated_pln?: number;
+          total_saved_pln?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          days_count?: number;
+          mode?: UniversalMode;
+          total_estimated_pln?: number;
+          total_saved_pln?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      meals: {
+        Row: MealRow;
+        Insert: {
+          id?: string;
+          plan_id: string;
+          day_number: number;
+          meal_type: MealType;
+          title: string;
+          prep_time_min: number;
+          recipe_steps?: RecipeStep[];
+          ingredients_used?: IngredientUsed[];
+          macros?: Macros;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          plan_id?: string;
+          day_number?: number;
+          meal_type?: MealType;
+          title?: string;
+          prep_time_min?: number;
+          recipe_steps?: RecipeStep[];
+          ingredients_used?: IngredientUsed[];
+          macros?: Macros;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "meals_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "meal_plans";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      shopping_items: {
+        Row: ShoppingItemRow;
+        Insert: {
+          id?: string;
+          plan_id: string;
+          deal_id: string;
+          packages_count?: number;
+          aisle_category: string;
+          is_bought?: boolean;
+          already_at_home?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          plan_id?: string;
+          deal_id?: string;
+          packages_count?: number;
+          aisle_category?: string;
+          is_bought?: boolean;
+          already_at_home?: boolean;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shopping_items_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "meal_plans";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "shopping_items_deal_id_fkey";
+            columns: ["deal_id"];
+            isOneToOne: false;
+            referencedRelation: "deals";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+    };
+    Views: {
+      [_ in never]: never;
+    };
+    Functions: {
+      [_ in never]: never;
+    };
+    Enums: {
+      [_ in never]: never;
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
+};

@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root {
+  --background: #faf8f4;
+  --foreground: #191d1a;
+  --card: #ffffff;
+  --card-foreground: #191d1a;
+  --popover: #ffffff;
+  --popover-foreground: #191d1a;
+  --primary: #1b6b46;
+  --primary-foreground: #faf8f4;
+  --secondary: #f1ede4;
+  --secondary-foreground: #222924;
+  --muted: #f2eee7;
+  --muted-foreground: #5f665f;
+  --accent: #e6f2ec;
+  --accent-foreground: #145034;
+  --destructive: #c6362b;
+  --destructive-foreground: #ffffff;
+  --border: #e5dfd4;
+  --input: #dfd8cb;
+  --ring: #1b6b46;
+  --savings: #d96b27;
+  --savings-soft: #fdf0e6;
+  --radius: 0.875rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-savings: var(--savings);
+  --color-savings-soft: var(--savings-soft);
+  --font-sans: var(--font-plus-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #f0ece3;
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.safe-bottom-nav {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.safe-content-pad {
+  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom));
+}
