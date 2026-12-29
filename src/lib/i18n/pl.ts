@@ -384,8 +384,19 @@ export const plDictionary: Dictionary = {
     retryingModelPrefix: "Model",
     retryingFailedMiddle:
       "nie odpowiedział — automatycznie przełączam na zapasowy model",
+    retryingSwitchPrefix: "przełączam na",
     retryingTimeoutNotice:
       "Przekroczono limit 60 s — automatycznie powtarzam próbę na modelu zapasowym",
+    runningModelStatusPrefix: "Analizuję (próba",
+    elapsedSecondsUnit: "s",
+    retryReasons: {
+      overloaded: "przeciążenie serwera Google (503)",
+      rate_limited: "limit zapytań (429)",
+      not_found: "model niedostępny (404)",
+      timeout: "przekroczono limit czasu (56 s)",
+      invalid_output: "niepoprawna odpowiedź JSON",
+      error: "błąd modelu",
+    },
     attemptLabel: "próba",
     parsedByModelLabel: "Rozpoznano przez",
     addManualRowCta: "Dodaj produkt ręcznie",

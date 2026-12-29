@@ -11,28 +11,28 @@ export const AI_TASKS: readonly AiTask[] = [
  * Resets daily at 00:00 Pacific Time (America/Los_Angeles).
  */
 export const MODEL_DAILY_RPD_LIMITS: Record<string, number> = {
+  "gemini-4-helium": 20,
   "gemini-helium": 20,
   "gemini-4-hydrogen": 20,
   "gemini-3.8-flash": 20,
-  "gemini-2.5-flash": 20,
   "gemini-3.6-flash": 20,
   "gemini-3-flash-preview": 20,
   "gemini-3.5-flash-lite": 500,
   "gemini-3.1-flash-lite": 500,
-  "gemini-2.5-flash-lite": 20,
+  "gemini-3.1-flash-lite-preview": 500,
   "gemma-4-31b-it": 14400,
 };
 
 export const MODEL_DISPLAY_LABELS: Record<string, string> = {
+  "gemini-4-helium": "Gemini 4 Helium",
   "gemini-helium": "Gemini Helium",
   "gemini-4-hydrogen": "Gemini 4 Hydrogen",
   "gemini-3.8-flash": "Gemini 3.8 Flash",
-  "gemini-2.5-flash": "Gemini 2.5 Flash",
   "gemini-3.6-flash": "Gemini 3.6 Flash",
   "gemini-3-flash-preview": "Gemini 3 Flash",
   "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
   "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite",
-  "gemini-2.5-flash-lite": "Gemini 2.5 Flash Lite",
+  "gemini-3.1-flash-lite-preview": "Gemini 3.1 Flash Lite Preview",
   "gemma-4-31b-it": "Gemma 4 31B",
 };
 
@@ -40,21 +40,25 @@ export const MODEL_DISPLAY_LABELS: Record<string, string> = {
  * Strictly disjoint per-task model cascades (zero overlap across tasks).
  * - parse_flyer:   80 RPD dedicated Vision/PDF pool (4 models)
  * - generate_plan: 540 RPD dedicated meal-plan pool (3 models)
- * - swap_meal:     520 RPD fast-swap pool + 14,400 RPD Gemma reserve (3 models)
+ * - swap_meal:     1,000 RPD fast-swap pool + 14,400 RPD Gemma reserve (3 models)
  */
 export const TASK_MODEL_CASCADES: Record<AiTask, readonly string[]> = {
   parse_flyer: [
+    "gemini-4-helium",
     "gemini-helium",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
-    "gemini-2.5-flash",
   ],
   generate_plan: [
     "gemini-3.6-flash",
     "gemini-3-flash-preview",
     "gemini-3.5-flash-lite",
   ],
-  swap_meal: ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemma-4-31b-it"],
+  swap_meal: [
+    "gemini-3.1-flash-lite",
+    "gemini-3.1-flash-lite-preview",
+    "gemma-4-31b-it",
+  ],
 };
 
 export function getModelDisplayLabel(model: string): string {

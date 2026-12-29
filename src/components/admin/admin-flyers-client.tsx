@@ -196,6 +196,7 @@ export function AdminFlyersClient({
   const [listNotice, setListNotice] = useState<string | null>(null);
   const [isUploadingPdf, setIsUploadingPdf] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
+  const [attemptElapsedSec, setAttemptElapsedSec] = useState(0);
   const [parseStatusText, setParseStatusText] = useState<string | null>(null);
   const [parsedWithModel, setParsedWithModel] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
@@ -287,34 +288,67 @@ export function AdminFlyersClient({
     buildRequest: (params: {
       skipModels: string[];
       fallbackOffset: number;
+      geminiFile: { name: string; uri: string; mimeType: string } | null;
     }) => RequestInit
   ) {
-    const MAX_AUTO_ATTEMPTS = 5;
+    const MAX_AUTO_ATTEMPTS = 6;
     const skipModels: string[] = [];
     let fallbackOffset = 0;
+    let geminiFile: { name: string; uri: string; mimeType: string } | null =
+      null;
+    let attemptStartedAt = Date.now();
+    let timerId: ReturnType<typeof setInterval> | null = null;
+
+    const startAttemptTimer = () => {
+      attemptStartedAt = Date.now();
+      setAttemptElapsedSec(0);
+    };
 
     setIsParsing(true);
-    setParseStatusText(null);
+    setParseStatusText(
+      `${dict.adminFlyers.runningModelStatusPrefix} 1)...`
+    );
     setParsedWithModel(null);
+    startAttemptTimer();
+    timerId = setInterval(() => {
+      setAttemptElapsedSec(
+        Math.max(0, Math.floor((Date.now() - attemptStartedAt) / 1000))
+      );
+    }, 1000);
 
     try {
       for (let attempt = 1; attempt <= MAX_AUTO_ATTEMPTS; attempt += 1) {
-        const response = await fetch(
+        startAttemptTimer();
+        const response: Response = await fetch(
           "/api/parse-flyer",
-          buildRequest({ skipModels, fallbackOffset })
+          buildRequest({ skipModels, fallbackOffset, geminiFile })
         );
 
+        const clientElapsedSec = Math.max(
+          1,
+          Math.round((Date.now() - attemptStartedAt) / 1000)
+        );
         const contentType = response.headers.get("content-type") ?? "";
         const isJson = contentType.includes("application/json");
-        const payload = isJson
-          ? ((await response.json().catch(() => null)) as {
-              deals?: ParsedDeal[];
-              model?: string;
-              error?: string;
-              retryable?: boolean;
-              failedModel?: string;
-              nextModel?: string | null;
-            } | null)
+        type ParseRetryPayload = {
+          deals?: ParsedDeal[];
+          model?: string;
+          error?: string;
+          retryable?: boolean;
+          failedModel?: string;
+          nextModel?: string | null;
+          failureCode?:
+            | "overloaded"
+            | "rate_limited"
+            | "not_found"
+            | "timeout"
+            | "invalid_output"
+            | "error";
+          elapsedSec?: number;
+          geminiFile?: { name: string; uri: string; mimeType: string };
+        };
+        const payload: ParseRetryPayload | null = isJson
+          ? ((await response.json().catch(() => null)) as ParseRetryPayload | null)
           : null;
 
         if (response.ok && payload?.deals) {
@@ -334,11 +368,19 @@ export function AdminFlyersClient({
           if (!skipModels.includes(payload.failedModel)) {
             skipModels.push(payload.failedModel);
           }
+          if (payload.geminiFile) {
+            geminiFile = payload.geminiFile;
+          }
           const nextLabel = payload.nextModel
             ? getModelDisplayLabel(payload.nextModel)
             : "...";
+          const reasonCode = payload.failureCode ?? "error";
+          const reasonText =
+            dict.adminFlyers.retryReasons[reasonCode] ??
+            dict.adminFlyers.retryReasons.error;
+          const sec = payload.elapsedSec ?? clientElapsedSec;
           setParseStatusText(
-            `${dict.adminFlyers.retryingModelPrefix} ${getModelDisplayLabel(payload.failedModel)} ${dict.adminFlyers.retryingFailedMiddle} ${nextLabel} (${dict.adminFlyers.attemptLabel} ${attempt + 1})...`
+            `${dict.adminFlyers.retryingModelPrefix} ${getModelDisplayLabel(payload.failedModel)}: ${reasonText} (${sec} ${dict.adminFlyers.elapsedSecondsUnit}) — ${dict.adminFlyers.retryingSwitchPrefix} ${nextLabel} (${dict.adminFlyers.attemptLabel} ${attempt + 1})...`
           );
           continue;
         }
@@ -351,7 +393,7 @@ export function AdminFlyersClient({
         ) {
           fallbackOffset += 1;
           setParseStatusText(
-            `${dict.adminFlyers.retryingTimeoutNotice} (${dict.adminFlyers.attemptLabel} ${attempt + 1})...`
+            `${dict.adminFlyers.retryingTimeoutNotice} (${clientElapsedSec} ${dict.adminFlyers.elapsedSecondsUnit}, ${dict.adminFlyers.attemptLabel} ${attempt + 1})...`
           );
           continue;
         }
@@ -369,7 +411,11 @@ export function AdminFlyersClient({
     } catch {
       setErrorMessage(dict.adminFlyers.errors.parseFailed);
     } finally {
+      if (timerId !== null) {
+        clearInterval(timerId);
+      }
       setIsParsing(false);
+      setAttemptElapsedSec(0);
       setParseStatusText(null);
     }
   }
@@ -466,17 +512,20 @@ export function AdminFlyersClient({
         setIsUploadingPdf(false);
       }
 
-      await runParseWithAutoFallback(({ skipModels, fallbackOffset }) => ({
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          store,
-          storagePath,
-          singleAttempt: true,
-          skipModels,
-          fallbackOffset,
-        }),
-      }));
+      await runParseWithAutoFallback(
+        ({ skipModels, fallbackOffset, geminiFile }) => ({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            store,
+            storagePath,
+            singleAttempt: true,
+            skipModels,
+            fallbackOffset,
+            ...(geminiFile ? { geminiFile } : {}),
+          }),
+        })
+      );
       return;
     }
 
@@ -494,17 +543,20 @@ export function AdminFlyersClient({
         return;
       }
 
-      await runParseWithAutoFallback(({ skipModels, fallbackOffset }) => ({
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          store,
-          pdfUrl: trimmedUrl,
-          singleAttempt: true,
-          skipModels,
-          fallbackOffset,
-        }),
-      }));
+      await runParseWithAutoFallback(
+        ({ skipModels, fallbackOffset, geminiFile }) => ({
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            store,
+            pdfUrl: trimmedUrl,
+            singleAttempt: true,
+            skipModels,
+            fallbackOffset,
+            ...(geminiFile ? { geminiFile } : {}),
+          }),
+        })
+      );
       return;
     }
 
@@ -1193,7 +1245,7 @@ export function AdminFlyersClient({
                 {isUploadingPdf
                   ? dict.adminFlyers.uploadingPdfCta
                   : isParsing
-                    ? dict.adminFlyers.parsingCta
+                    ? `${dict.adminFlyers.parsingCta} (${attemptElapsedSec} ${dict.adminFlyers.elapsedSecondsUnit})`
                     : dict.adminFlyers.parseCta}
               </span>
             </Button>
@@ -1213,10 +1265,15 @@ export function AdminFlyersClient({
           {isParsing && parseStatusText && (
             <div
               role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-primary/25 bg-accent/60 px-3.5 py-2.5 text-xs leading-relaxed text-foreground"
+              className="flex items-start justify-between gap-3 rounded-xl border border-primary/25 bg-accent/60 px-3.5 py-2.5 text-xs leading-relaxed text-foreground"
             >
-              <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
-              <span>{parseStatusText}</span>
+              <div className="flex items-start gap-2.5">
+                <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+                <span>{parseStatusText}</span>
+              </div>
+              <span className="shrink-0 font-mono font-semibold text-primary tabular-nums">
+                {attemptElapsedSec} {dict.adminFlyers.elapsedSecondsUnit}
+              </span>
             </div>
           )}
         </CardContent>

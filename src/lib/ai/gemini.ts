@@ -1,8 +1,9 @@
-import type {
-  GenerateContentConfig,
-  GenerateContentParameters,
-  GenerateContentResponse,
-  GoogleGenAI,
+import {
+  ThinkingLevel,
+  type GenerateContentConfig,
+  type GenerateContentParameters,
+  type GenerateContentResponse,
+  type GoogleGenAI,
 } from "@google/genai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -291,8 +292,45 @@ export async function resolveTaskCascadeCandidates(
 }
 
 /**
+ * Normalizes thinkingConfig per model family:
+ * - Gemma models reject thinkingConfig entirely, so strip it.
+ * - gemini-4-helium accepts ThinkingLevel.MINIMAL (and stalls on thinkingBudget: 0).
+ * - gemini-4-hydrogen and gemini-3.8-flash reject MINIMAL with 400 and accept LOW.
+ * - Other Gemini models keep thinkingBudget: 0 as configured.
+ */
+function applyModelThinkingConfig(
+  model: string,
+  config?: GenerateContentConfig
+): GenerateContentConfig {
+  const attemptConfig: GenerateContentConfig = { ...config };
+  const normalizedModel = model.trim().toLowerCase();
+
+  if (isGemmaModel(normalizedModel)) {
+    delete attemptConfig.thinkingConfig;
+    return attemptConfig;
+  }
+
+  if (attemptConfig.thinkingConfig?.thinkingBudget === 0) {
+    if (normalizedModel === "gemini-4-helium") {
+      attemptConfig.thinkingConfig = {
+        thinkingLevel: ThinkingLevel.MINIMAL,
+      };
+    } else if (
+      normalizedModel === "gemini-4-hydrogen" ||
+      normalizedModel === "gemini-3.8-flash"
+    ) {
+      attemptConfig.thinkingConfig = {
+        thinkingLevel: ThinkingLevel.LOW,
+      };
+    }
+  }
+
+  return attemptConfig;
+}
+
+/**
  * Calls a single Gemini/Gemma model with an explicit AbortSignal timeout and
- * strips thinkingConfig automatically for Gemma models.
+ * normalizes thinkingConfig per model family.
  */
 export async function generateContentSingleModel(
   ai: GoogleGenAI,
@@ -314,12 +352,9 @@ export async function generateContentSingleModel(
   }, params.timeoutMs);
 
   const attemptConfig: GenerateContentConfig = {
-    ...params.config,
+    ...applyModelThinkingConfig(params.model, params.config),
     abortSignal: controller.signal,
   };
-  if (isGemmaModel(params.model)) {
-    delete attemptConfig.thinkingConfig;
-  }
 
   try {
     const response = await ai.models.generateContent({
@@ -407,12 +442,9 @@ export async function generateContentWithFallback(
     }, timeoutMs);
 
     const attemptConfig: GenerateContentConfig = {
-      ...params.config,
+      ...applyModelThinkingConfig(model, params.config),
       abortSignal: controller.signal,
     };
-    if (isGemmaModel(model)) {
-      delete attemptConfig.thinkingConfig;
-    }
 
     try {
       const response = await ai.models.generateContent({

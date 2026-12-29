@@ -287,7 +287,18 @@ export interface Dictionary {
     parsingCta: string;
     retryingModelPrefix: string;
     retryingFailedMiddle: string;
+    retryingSwitchPrefix: string;
     retryingTimeoutNotice: string;
+    runningModelStatusPrefix: string;
+    elapsedSecondsUnit: string;
+    retryReasons: {
+      overloaded: string;
+      rate_limited: string;
+      not_found: string;
+      timeout: string;
+      invalid_output: string;
+      error: string;
+    };
     attemptLabel: string;
     parsedByModelLabel: string;
     addManualRowCta: string;

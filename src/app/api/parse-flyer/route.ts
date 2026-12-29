@@ -28,10 +28,27 @@ import type { StoreSlug } from "@/types/database";
 
 export const maxDuration = 60;
 
+const GeminiFileRefSchema = z.object({
+  name: z.string().regex(/^files\/[a-zA-Z0-9._-]+$/),
+  uri: z
+    .string()
+    .url()
+    .refine(
+      (u) => u.startsWith("https://generativelanguage.googleapis.com/"),
+      {
+        message: "Invalid Gemini file URI.",
+      }
+    ),
+  mimeType: z.string().min(1).max(100),
+});
+
+type GeminiFileRef = z.infer<typeof GeminiFileRefSchema>;
+
 const SingleAttemptFields = {
   singleAttempt: z.boolean().optional(),
   skipModels: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
   fallbackOffset: z.number().int().min(0).max(10).optional(),
+  geminiFile: GeminiFileRefSchema.optional(),
 };
 
 const ParseJsonRequestSchema = z.union([
@@ -128,10 +145,18 @@ function mapRemotePdfError(
   }
 }
 
+export type ParseFailureCode =
+  | "overloaded"
+  | "rate_limited"
+  | "not_found"
+  | "timeout"
+  | "invalid_output"
+  | "error";
+
 function classifyParseError(
   err: unknown,
   dict: Dictionary
-): { status: number; message: string } {
+): { status: number; message: string; failureCode: ParseFailureCode } {
   const message = err instanceof Error ? err.message : String(err);
   const statusCode =
     err && typeof err === "object" && "status" in err
@@ -140,25 +165,60 @@ function classifyParseError(
 
   if (
     statusCode === 503 ||
-    statusCode === 429 ||
-    /\b503\b|\b429\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(message)
+    /\b503\b|UNAVAILABLE|high demand/i.test(message)
   ) {
-    return { status: 503, message: dict.adminFlyers.errors.aiOverloaded };
+    return {
+      status: 503,
+      message: dict.adminFlyers.errors.aiOverloaded,
+      failureCode: "overloaded",
+    };
+  }
+
+  if (
+    statusCode === 429 ||
+    /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(message)
+  ) {
+    return {
+      status: 429,
+      message: dict.adminFlyers.errors.aiOverloaded,
+      failureCode: "rate_limited",
+    };
+  }
+
+  if (statusCode === 404 || /\b404\b|NOT_FOUND/i.test(message)) {
+    return {
+      status: 502,
+      message: dict.adminFlyers.errors.parseFailed,
+      failureCode: "not_found",
+    };
   }
 
   if (
     (err instanceof Error && err.name === "AbortError") ||
     /aborted|timed out|timeout/i.test(message)
   ) {
-    return { status: 504, message: dict.adminFlyers.errors.parseTimeout };
+    return {
+      status: 504,
+      message: dict.adminFlyers.errors.parseTimeout,
+      failureCode: "timeout",
+    };
   }
 
-  return { status: 500, message: dict.adminFlyers.errors.parseFailed };
+  return {
+    status: 500,
+    message: dict.adminFlyers.errors.parseFailed,
+    failureCode: "error",
+  };
 }
 
 function validateAndRespondDeals(
   rawText: string | undefined,
-  options?: { model?: string; nextModel?: string | null }
+  options?: {
+    model?: string;
+    nextModel?: string | null;
+    elapsedSec?: number;
+    geminiFile?: GeminiFileRef | null;
+  }
 ): { ok: boolean; response: NextResponse } {
   const hasModelMeta = Boolean(options?.model);
   const failureMeta = hasModelMeta
@@ -166,6 +226,13 @@ function validateAndRespondDeals(
         retryable: Boolean(options?.nextModel),
         failedModel: options?.model,
         nextModel: options?.nextModel ?? null,
+        failureCode: "invalid_output" as ParseFailureCode,
+        ...(options?.elapsedSec !== undefined
+          ? { elapsedSec: options.elapsedSec }
+          : {}),
+        ...(options?.nextModel && options?.geminiFile
+          ? { geminiFile: options.geminiFile }
+          : {}),
       }
     : {};
 
@@ -327,12 +394,18 @@ export async function POST(request: Request) {
     }
 
     const singleAttempt = Boolean(parsedJson.data.singleAttempt);
+    const reusedGeminiFile =
+      singleAttempt && parsedJson.data.geminiFile
+        ? parsedJson.data.geminiFile
+        : null;
     const ai = new GoogleGenAI({ apiKey });
     const admin = "storagePath" in parsedJson.data ? createAdminClient() : null;
     const storagePathToClean =
       "storagePath" in parsedJson.data ? parsedJson.data.storagePath : null;
-    let geminiFileName: string | null = null;
+    let geminiFileName: string | null = reusedGeminiFile?.name ?? null;
+    let activeGeminiFile: GeminiFileRef | null = reusedGeminiFile;
     let keepStorageForRetry = false;
+    let keepGeminiFileForRetry = false;
     let selectedModel: string | null = null;
     let nextModel: string | null = null;
     let remainingModelsCount = 0;
@@ -354,100 +427,111 @@ export async function POST(request: Request) {
         remainingModelsCount = Math.max(0, candidates.length - 1);
       }
 
-      let pdfBytes: Uint8Array;
+      if (!activeGeminiFile) {
+        let pdfBytes: Uint8Array;
 
-      if ("storagePath" in parsedJson.data) {
-        if (!admin) {
-          return NextResponse.json(
-            { error: "SUPABASE_SERVICE_ROLE_KEY is not configured." },
-            { status: 503 }
+        if ("storagePath" in parsedJson.data) {
+          if (!admin) {
+            return NextResponse.json(
+              { error: "SUPABASE_SERVICE_ROLE_KEY is not configured." },
+              { status: 503 }
+            );
+          }
+
+          const { data: blob, error: downloadError } = await admin.storage
+            .from(FLYER_UPLOADS_BUCKET)
+            .download(parsedJson.data.storagePath);
+
+          if (downloadError || !blob) {
+            console.error(
+              "[parse-flyer] Failed to download PDF from storage:",
+              downloadError
+            );
+            return NextResponse.json(
+              { error: dict.adminFlyers.errors.uploadStorageFailed },
+              { status: 400 }
+            );
+          }
+
+          const downloaded = new Uint8Array(await blob.arrayBuffer());
+          if (
+            downloaded.byteLength === 0 ||
+            downloaded.byteLength > MAX_PDF_UPLOAD_BYTES
+          ) {
+            return NextResponse.json(
+              { error: dict.adminFlyers.errors.pdfTooLarge },
+              { status: 400 }
+            );
+          }
+
+          if (!hasPdfMagicBytes(downloaded)) {
+            return NextResponse.json(
+              { error: dict.adminFlyers.errors.invalidPdfFile },
+              { status: 400 }
+            );
+          }
+
+          pdfBytes = downloaded;
+        } else {
+          const fetched = await fetchRemotePdfSafely(
+            parsedJson.data.pdfUrl,
+            MAX_PDF_UPLOAD_BYTES
           );
+          if (!fetched.ok) {
+            return NextResponse.json(
+              {
+                error: mapRemotePdfError(fetched.code, dict),
+                code: fetched.code,
+              },
+              { status: 400 }
+            );
+          }
+          pdfBytes = fetched.bytes;
         }
 
-        const { data: blob, error: downloadError } = await admin.storage
-          .from(FLYER_UPLOADS_BUCKET)
-          .download(parsedJson.data.storagePath);
-
-        if (downloadError || !blob) {
-          console.error(
-            "[parse-flyer] Failed to download PDF from storage:",
-            downloadError
-          );
-          return NextResponse.json(
-            { error: dict.adminFlyers.errors.uploadStorageFailed },
-            { status: 400 }
-          );
-        }
-
-        const downloaded = new Uint8Array(await blob.arrayBuffer());
-        if (
-          downloaded.byteLength === 0 ||
-          downloaded.byteLength > MAX_PDF_UPLOAD_BYTES
-        ) {
-          return NextResponse.json(
-            { error: dict.adminFlyers.errors.pdfTooLarge },
-            { status: 400 }
-          );
-        }
-
-        if (!hasPdfMagicBytes(downloaded)) {
-          return NextResponse.json(
-            { error: dict.adminFlyers.errors.invalidPdfFile },
-            { status: 400 }
-          );
-        }
-
-        pdfBytes = downloaded;
-      } else {
-        const fetched = await fetchRemotePdfSafely(
-          parsedJson.data.pdfUrl,
-          MAX_PDF_UPLOAD_BYTES
+        const uploadedBlob = new Blob(
+          [
+            pdfBytes.buffer.slice(
+              pdfBytes.byteOffset,
+              pdfBytes.byteOffset + pdfBytes.byteLength
+            ) as ArrayBuffer,
+          ],
+          { type: "application/pdf" }
         );
-        if (!fetched.ok) {
-          return NextResponse.json(
-            {
-              error: mapRemotePdfError(fetched.code, dict),
-              code: fetched.code,
-            },
-            { status: 400 }
-          );
+
+        const uploaded = await ai.files.upload({
+          file: uploadedBlob,
+          config: {
+            mimeType: "application/pdf",
+            displayName: `${parsedJson.data.store}-flyer.pdf`,
+          },
+        });
+
+        if (!uploaded.name) {
+          throw new Error("Gemini Files API upload returned no file name.");
         }
-        pdfBytes = fetched.bytes;
+        geminiFileName = uploaded.name;
+
+        const activeFile =
+          uploaded.state === "ACTIVE" && uploaded.uri
+            ? {
+                uri: uploaded.uri,
+                mimeType: uploaded.mimeType ?? "application/pdf",
+              }
+            : await waitForGeminiFileActive(ai, uploaded.name);
+
+        activeGeminiFile = {
+          name: uploaded.name,
+          uri: activeFile.uri,
+          mimeType: activeFile.mimeType,
+        };
       }
-
-      const uploadedBlob = new Blob(
-        [
-          pdfBytes.buffer.slice(
-            pdfBytes.byteOffset,
-            pdfBytes.byteOffset + pdfBytes.byteLength
-          ) as ArrayBuffer,
-        ],
-        { type: "application/pdf" }
-      );
-
-      const uploaded = await ai.files.upload({
-        file: uploadedBlob,
-        config: {
-          mimeType: "application/pdf",
-          displayName: `${parsedJson.data.store}-flyer.pdf`,
-        },
-      });
-
-      if (!uploaded.name) {
-        throw new Error("Gemini Files API upload returned no file name.");
-      }
-      geminiFileName = uploaded.name;
-
-      const activeFile =
-        uploaded.state === "ACTIVE" && uploaded.uri
-          ? {
-              uri: uploaded.uri,
-              mimeType: uploaded.mimeType ?? "application/pdf",
-            }
-          : await waitForGeminiFileActive(ai, uploaded.name);
 
       const elapsedMs = Date.now() - requestStartedAt;
-      const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType);
+      const filePart = createPartFromUri(
+        activeGeminiFile.uri,
+        activeGeminiFile.mimeType
+      );
       const contents = [
         {
           role: "user" as const,
@@ -492,22 +576,34 @@ export async function POST(request: Request) {
         usageMetadata: response.usageMetadata,
       });
 
+      const elapsedSec = Math.max(
+        1,
+        Math.round((Date.now() - requestStartedAt) / 1000)
+      );
       const validation = validateAndRespondDeals(response.text, {
         model,
         nextModel: singleAttempt ? nextModel : null,
+        elapsedSec,
+        geminiFile: singleAttempt ? activeGeminiFile : null,
       });
       if (singleAttempt && !validation.ok && nextModel) {
         keepStorageForRetry = true;
+        keepGeminiFileForRetry = Boolean(activeGeminiFile);
       }
       return validation.response;
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       if (singleAttempt && selectedModel) {
+        const elapsedSec = Math.max(
+          1,
+          Math.round((Date.now() - requestStartedAt) / 1000)
+        );
+        const classified = classifyParseError(err, dict);
         console.warn(
-          `[parse-flyer] Model "${selectedModel}" failed (${reason}); nextModel=${nextModel ?? "none"}`
+          `[parse-flyer] Model "${selectedModel}" failed after ${elapsedSec}s (${classified.failureCode}, reusedFile=${Boolean(reusedGeminiFile)}): ${reason}; nextModel=${nextModel ?? "none"}`
         );
         keepStorageForRetry = Boolean(nextModel);
-        const classified = classifyParseError(err, dict);
+        keepGeminiFileForRetry = Boolean(nextModel && activeGeminiFile);
         return NextResponse.json(
           {
             error: classified.message,
@@ -515,6 +611,11 @@ export async function POST(request: Request) {
             failedModel: selectedModel,
             nextModel,
             remainingModelsCount,
+            failureCode: classified.failureCode,
+            elapsedSec,
+            ...(keepGeminiFileForRetry && activeGeminiFile
+              ? { geminiFile: activeGeminiFile }
+              : {}),
           },
           { status: classified.status }
         );
@@ -527,7 +628,7 @@ export async function POST(request: Request) {
         { status: classified.status }
       );
     } finally {
-      if (geminiFileName) {
+      if (geminiFileName && !keepGeminiFileForRetry) {
         await ai.files.delete({ name: geminiFileName }).catch((cleanupErr) => {
           console.error(
             "[parse-flyer] Failed to delete Gemini uploaded file:",
@@ -666,18 +767,27 @@ export async function POST(request: Request) {
       usageMetadata: response.usageMetadata,
     });
 
+    const elapsedSec = Math.max(
+      1,
+      Math.round((Date.now() - requestStartedAt) / 1000)
+    );
     const validation = validateAndRespondDeals(response.text, {
       model,
       nextModel: singleAttempt ? nextModel : null,
+      elapsedSec,
     });
     return validation.response;
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     if (singleAttempt && selectedModel) {
-      console.warn(
-        `[parse-flyer] Model "${selectedModel}" failed (${reason}); nextModel=${nextModel ?? "none"}`
+      const elapsedSec = Math.max(
+        1,
+        Math.round((Date.now() - requestStartedAt) / 1000)
       );
       const classified = classifyParseError(err, dict);
+      console.warn(
+        `[parse-flyer] Model "${selectedModel}" failed after ${elapsedSec}s (${classified.failureCode}): ${reason}; nextModel=${nextModel ?? "none"}`
+      );
       return NextResponse.json(
         {
           error: classified.message,
@@ -685,6 +795,8 @@ export async function POST(request: Request) {
           failedModel: selectedModel,
           nextModel,
           remainingModelsCount,
+          failureCode: classified.failureCode,
+          elapsedSec,
         },
         { status: classified.status }
       );

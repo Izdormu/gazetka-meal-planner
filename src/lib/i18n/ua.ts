@@ -378,8 +378,19 @@ export const uaDictionary: Dictionary = {
     retryingModelPrefix: "Модель",
     retryingFailedMiddle:
       "не відповіла — автоматично перемикаю на запасну модель",
+    retryingSwitchPrefix: "перемикаю на",
     retryingTimeoutNotice:
       "Перевищено ліміт 60 с — автоматично повторюю спробу на запасній моделі",
+    runningModelStatusPrefix: "Аналізую (спроба",
+    elapsedSecondsUnit: "с",
+    retryReasons: {
+      overloaded: "перевантаження сервера Google (503)",
+      rate_limited: "ліміт запитів (429)",
+      not_found: "модель недоступна (404)",
+      timeout: "таймаут очікування (56 с)",
+      invalid_output: "некоректна відповідь JSON",
+      error: "помилка моделі",
+    },
     attemptLabel: "спроба",
     parsedByModelLabel: "Розпізнано через",
     addManualRowCta: "Додати продукт вручну",
