@@ -24,11 +24,12 @@
 | **#10-quotas** | `e40221b` | Unified Rate Limiting (Plans 5/24h + Smart Swap 15/24h), `GET /api/user/quota` & PL/UA `<QuotaBadge />` | Done |
 | **#10-flyers-fix** | `7a07041` | Disjoint `gemini-2.5-flash` PDF reserve, smarter fallback timeouts, 503/504 parse errors & inline flyer date editor (`PATCH /api/flyers/[id]`) | Done |
 | **#10-flyers-retry** | `10ff052` | Full ~56s per-model parse window (`singleAttempt`) + automatic client-orchestrated fallback retry loop | Done |
-| **#10-flyers-diag** | *(pending)* | Live log diagnosis: replace 404 models (`gemini-4-helium`, `gemini-3.1-flash-lite-preview`), `thinkingLevel` fix, Gemini file reuse across retries & transparent reason/timer UI | Done |
+| **#10-flyers-diag** | `5090624` | Live log diagnosis: replace 404 models (`gemini-4-helium`, `gemini-3.1-flash-lite-preview`), `thinkingLevel` fix, Gemini file reuse across retries & transparent reason/timer UI | Done |
+| **#10-flyers-sources** | *(pending)* | Compact collapsible Quick Flyer PDF Sources card on `/admin/flyers` (`src/lib/flyers/sources.ts`, PL/UA) | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10-flyers-diag)
+## Summary of Latest Steps (#5–#10-flyers-sources)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -125,12 +126,17 @@
 - Kept temporary Supabase Storage `storagePath` alive in `finally` whenever `nextModel` exists for automatic retry, deleting it only on success or final failure (Gemini Files API uploads are always deleted per attempt).
 - Added `runParseWithAutoFallback()` (`MAX_AUTO_ATTEMPTS = 5`) in `admin-flyers-client.tsx`, automatically retrying on backup models on `503`/`429`/`504`/invalid JSON with a live PL/UA status banner (`role="status"`) and a `Rozpoznano przez / Розпізнано через` model badge on success.
 
-### Крок #10-flyers-diag — Live Log Diagnosis, Replace 404 Models, ThinkingLevel Fix & Gemini File Reuse
+### Крок #10-flyers-diag (`5090624`) — Live Log Diagnosis, Replace 404 Models, ThinkingLevel Fix & Gemini File Reuse
 - **Root cause (Vercel prod logs `dpl_BSCaeFPHskygnxWdqSSji9pPGj4w`, 16:53–16:57 UTC):** `gemini-3.8-flash` switched after ~12–19s because Google returned **HTTP `503 UNAVAILABLE`**, NOT because of a short timer (`gemini-4-hydrogen` ran the full `56.2s` before aborting). Meanwhile, `gemini-2.5-flash` and `gemini-2.5-flash-lite` returned **HTTP `404 NOT_FOUND`** ("no longer available to new users").
 - Replaced deprecated 404 models in `src/lib/ai/models.ts`: `gemini-2.5-flash` → **`gemini-4-helium`** (first in `parse_flyer`, 20 RPD, live verified `200 OK` in 3.8s) and `gemini-2.5-flash-lite` → **`gemini-3.1-flash-lite-preview`** (`swap_meal`, 500 RPD, live verified `200 OK` in 1.2s). Updated `swap_meal` pool total comment to `1,000 + 14,400 RPD`.
 - Added `applyModelThinkingConfig()` in `src/lib/ai/gemini.ts` (using `ThinkingLevel` from `@google/genai`): `MINIMAL` for `gemini-4-helium`, `LOW` for `gemini-4-hydrogen` / `gemini-3.8-flash`, stripped for Gemma, and `thinkingBudget: 0` preserved for other Gemini models.
 - Updated `POST /api/parse-flyer` to validate & reuse `geminiFile` (`GeminiFileRefSchema`) across retries (skipping redundant Storage downloads, Files API uploads, and polling; keeping Gemini file alive in `finally` when `nextModel` exists) and return structured `failureCode` + `elapsedSec`.
 - Upgraded `admin-flyers-client.tsx` (`MAX_AUTO_ATTEMPTS = 6`, live `1000ms` timer in button & status banner, `geminiFile` forwarding, localized PL/UA `retryReasons` + `elapsedSecondsUnit`).
+
+### Крок #10-flyers-sources — Quick Flyer PDF Sources Card on `/admin/flyers`
+- Added client-safe config `src/lib/flyers/sources.ts` grouping official and PDF flyer portals for Biedronka (`Biedronka.pl`, `iUlotka.pl`, `DużeRabaty.pl`) and Lidl (`Lidl.pl`, `iUlotka.pl`, `DużeRabaty.pl`).
+- Added localized PL/UA `adminFlyers.quickSources` labels (`types.ts`, `pl.ts`, `ua.ts`).
+- Rendered a compact collapsible 2-column card right above the upload/import form in `admin-flyers-client.tsx` with `target="_blank" rel="noopener noreferrer"`, `ExternalLink` icons, `PDF`/`Oficjalne` badges, and active store highlighting synced with the form selector.
 
 ---
 

@@ -256,6 +256,15 @@ export interface Dictionary {
     forbiddenDescription: string;
     unconfiguredTitle: string;
     unconfiguredDescription: string;
+    quickSources: {
+      title: string;
+      tip: string;
+      officialBadge: string;
+      pdfBadge: string;
+      activeStoreBadge: string;
+      collapseCta: string;
+      expandCta: string;
+    };
     uploadCardTitle: string;
     uploadCardDescription: string;
     storeLabel: string;

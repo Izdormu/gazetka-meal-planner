@@ -7,6 +7,9 @@ import {
   CalendarRange,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
   Link2,
@@ -34,6 +37,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getModelDisplayLabel } from "@/lib/ai/models";
 import type { ManagedFlyerSummary } from "@/lib/flyers/lifecycle";
+import { FLYER_PDF_SOURCES } from "@/lib/flyers/sources";
 import {
   ALLOWED_IMAGE_ACCEPT,
   ALLOWED_PDF_ACCEPT,
@@ -174,6 +178,7 @@ export function AdminFlyersClient({
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   const [store, setStore] = useState<StoreSlug>("biedronka");
+  const [sourcesExpanded, setSourcesExpanded] = useState(true);
   const [validFrom, setValidFrom] = useState(defaultValidFrom);
   const [validTo, setValidTo] = useState(defaultValidTo);
   const [importMode, setImportMode] = useState<ImportMode>("pdfFile");
@@ -928,6 +933,114 @@ export function AdminFlyersClient({
           </CardContent>
         </Card>
       )}
+
+      {/* Quick Flyer PDF Sources */}
+      <Card>
+        <CardHeader className="py-3.5 pb-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <FileText className="h-4 w-4 shrink-0 text-primary" />
+                <span>{dict.adminFlyers.quickSources.title}</span>
+              </CardTitle>
+              <CardDescription className="mt-1 text-xs leading-relaxed">
+                {dict.adminFlyers.quickSources.tip}
+              </CardDescription>
+            </div>
+            <Button
+              id="admin-quick-sources-toggle"
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={sourcesExpanded}
+              onClick={() => setSourcesExpanded((prev) => !prev)}
+              className="h-8 shrink-0 gap-1 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <span>
+                {sourcesExpanded
+                  ? dict.adminFlyers.quickSources.collapseCta
+                  : dict.adminFlyers.quickSources.expandCta}
+              </span>
+              {sourcesExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </div>
+        </CardHeader>
+
+        {sourcesExpanded && (
+          <CardContent className="pt-0 pb-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {FLYER_PDF_SOURCES.map((group) => {
+                const isSelected = store === group.store;
+                return (
+                  <div
+                    key={group.store}
+                    className={cn(
+                      "rounded-2xl border p-3 transition-colors",
+                      isSelected
+                        ? "border-primary/45 bg-accent/35"
+                        : "border-border bg-secondary/25"
+                    )}
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setStore(group.store)}
+                        className="flex items-center gap-2 text-left text-xs font-semibold text-foreground hover:text-primary cursor-pointer"
+                      >
+                        <span
+                          className={cn(
+                            "h-2 w-2 shrink-0 rounded-full",
+                            group.store === "biedronka"
+                              ? "bg-[#E1251B]"
+                              : "bg-[#0050AA]"
+                          )}
+                        />
+                        <span>{dict.stores[group.store]}</span>
+                      </button>
+                      {isSelected && (
+                        <Badge variant="accent" className="px-2 py-0 text-[10px]">
+                          {dict.adminFlyers.quickSources.activeStoreBadge}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      {group.links.map((source) => (
+                        <a
+                          key={source.id}
+                          href={source.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-card px-2.5 py-2 text-xs font-medium text-foreground transition-colors hover:border-primary/40 hover:bg-accent/50"
+                        >
+                          <span className="truncate">{source.name}</span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            <Badge
+                              variant={
+                                source.kind === "pdf" ? "accent" : "secondary"
+                              }
+                              className="px-1.5 py-0 font-mono text-[10px]"
+                            >
+                              {source.kind === "pdf"
+                                ? dict.adminFlyers.quickSources.pdfBadge
+                                : dict.adminFlyers.quickSources.officialBadge}
+                            </Badge>
+                            <ExternalLink className="h-3.5 w-3.5 text-muted-foreground transition-colors group-hover:text-primary" />
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        )}
+      </Card>
 
       {/* Upload card */}
       <Card>

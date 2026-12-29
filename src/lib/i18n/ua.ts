@@ -344,6 +344,15 @@ export const uaDictionary: Dictionary = {
     unconfiguredTitle: "Потрібне налаштування середовища",
     unconfiguredDescription:
       "Додайте змінні NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, ADMIN_EMAIL, GEMINI_API_KEY і SUPABASE_SERVICE_ROLE_KEY у .env.local або Vercel.",
+    quickSources: {
+      title: "Швидкі джерела газеток PDF",
+      tip: "Завантажте файл PDF або скопіюйте пряме посилання .pdf і перетягніть / вставте нижче.",
+      officialBadge: "Офіційні",
+      pdfBadge: "PDF",
+      activeStoreBadge: "Обрано",
+      collapseCta: "Згорнути",
+      expandCta: "Розгорнути",
+    },
     uploadCardTitle: "Нова газетка",
     uploadCardDescription:
       "Виберіть магазин, дати дії акцій і спосіб імпорту газетки.",

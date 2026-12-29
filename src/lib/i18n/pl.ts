@@ -350,6 +350,15 @@ export const plDictionary: Dictionary = {
     unconfiguredTitle: "Wymagana konfiguracja środowiska",
     unconfiguredDescription:
       "Dodaj zmienne NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, ADMIN_EMAIL, GEMINI_API_KEY oraz SUPABASE_SERVICE_ROLE_KEY w .env.local lub ustawieniach Vercel.",
+    quickSources: {
+      title: "Szybkie źródła gazetek PDF",
+      tip: "Pobierz plik PDF lub skopiuj bezpośredni link .pdf i wgraj / wklej poniżej.",
+      officialBadge: "Oficjalne",
+      pdfBadge: "PDF",
+      activeStoreBadge: "Wybrany",
+      collapseCta: "Zwiń",
+      expandCta: "Rozwiń",
+    },
     uploadCardTitle: "Nowa gazetka",
     uploadCardDescription:
       "Wybierz sklep, zakres dat promocji oraz sposób importu gazetki.",
