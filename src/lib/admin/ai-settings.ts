@@ -1,11 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  fetchCustomModelLimits,
+  fetchModelLimitOverrides,
   fetchPacificDayModelCounts,
 } from "@/lib/ai/gemini";
 import {
   AI_TASKS,
   getModelDisplayLabel,
+  getPacificDateString,
   getPacificDayStartUtcIso,
   MODEL_DAILY_RPD_LIMITS,
   TASK_MODEL_CASCADES,
@@ -22,6 +23,7 @@ export type CascadeModelSnapshot = {
   limit: number;
   defaultLimit: number;
   isCustomLimit: boolean;
+  hasUsedOffset: boolean;
   remaining: number;
   percent: number;
   status: CascadeModelStatus;
@@ -68,19 +70,31 @@ function resolveModelLimit(
   return { limit, defaultLimit, isCustomLimit };
 }
 
+function resolveModelUsage(
+  model: string,
+  ptCounts: Record<string, number>,
+  usedOffsets: Record<string, number>
+): { used: number; hasUsedOffset: boolean } {
+  const offset = usedOffsets[model] ?? 0;
+  const used = Math.max(0, (ptCounts[model] ?? 0) + offset);
+  return { used, hasUsedOffset: offset !== 0 };
+}
+
 /**
- * Loads admin AI task override settings, custom per-model RPD limits, and
- * current Pacific Time (00:00 PT) per-model RPD usage counts.
+ * Loads admin AI task override settings, custom per-model RPD limits,
+ * active PT-day used RPD offsets, and current PT-day usage counts.
  */
 export async function getAdminAiCascadeOverview(
   admin: SupabaseClient<Database>
 ): Promise<AdminAiSettingsPayload> {
-  const pacificDayStartUtc = getPacificDayStartUtcIso();
+  const now = new Date();
+  const todayPtDate = getPacificDateString(now);
+  const pacificDayStartUtc = getPacificDayStartUtcIso(now);
 
-  const [settingsResult, ptCounts, customLimits] = await Promise.all([
+  const [settingsResult, ptCounts, overrides] = await Promise.all([
     admin.from("ai_task_settings").select("task, override_model, updated_at"),
     fetchPacificDayModelCounts(admin, pacificDayStartUtc),
-    fetchCustomModelLimits(admin),
+    fetchModelLimitOverrides(admin, todayPtDate),
   ]);
 
   if (settingsResult.error) {
@@ -88,6 +102,8 @@ export async function getAdminAiCascadeOverview(
       `Failed to query ai_task_settings: ${settingsResult.error.message}`
     );
   }
+
+  const { customLimits, usedOffsets } = overrides;
 
   const settingsMap = new Map<
     AiTask,
@@ -119,7 +135,11 @@ export async function getAdminAiCascadeOverview(
     let totalLimit = 0;
 
     const models: CascadeModelSnapshot[] = cascade.map((model) => {
-      const used = ptCounts[model] ?? 0;
+      const { used, hasUsedOffset } = resolveModelUsage(
+        model,
+        ptCounts,
+        usedOffsets
+      );
       const { limit, defaultLimit, isCustomLimit } = resolveModelLimit(
         model,
         customLimits
@@ -153,6 +173,7 @@ export async function getAdminAiCascadeOverview(
         limit,
         defaultLimit,
         isCustomLimit,
+        hasUsedOffset,
         remaining,
         percent: buildPercent(used, limit),
         status,
@@ -161,7 +182,11 @@ export async function getAdminAiCascadeOverview(
 
     let overrideModelSnapshot: CascadeModelSnapshot | null = null;
     if (overrideModel !== null && !overrideInCascade) {
-      const used = ptCounts[overrideModel] ?? 0;
+      const { used, hasUsedOffset } = resolveModelUsage(
+        overrideModel,
+        ptCounts,
+        usedOffsets
+      );
       const { limit, defaultLimit, isCustomLimit } = resolveModelLimit(
         overrideModel,
         customLimits
@@ -174,6 +199,7 @@ export async function getAdminAiCascadeOverview(
         limit,
         defaultLimit,
         isCustomLimit,
+        hasUsedOffset,
         remaining,
         percent: buildPercent(used, limit),
         status: "active",
@@ -195,11 +221,12 @@ export async function getAdminAiCascadeOverview(
     MODEL_DAILY_RPD_LIMITS
   ).map((model) => {
     const { limit } = resolveModelLimit(model, customLimits);
+    const { used } = resolveModelUsage(model, ptCounts, usedOffsets);
     return {
       model,
       label: getModelDisplayLabel(model),
       limit,
-      used: ptCounts[model] ?? 0,
+      used,
     };
   });
 

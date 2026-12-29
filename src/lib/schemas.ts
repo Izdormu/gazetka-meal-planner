@@ -205,15 +205,25 @@ export const UpdateAiTaskSettingSchema = z.object({
     .nullable(),
 });
 
-export const UpdateAiModelLimitSchema = z.object({
-  model: z
-    .string()
-    .trim()
-    .min(1)
-    .max(120)
-    .regex(/^[a-zA-Z0-9._-]+$/, "Invalid model ID"),
-  daily_rpd_limit: z.number().int().min(1).max(1_000_000).nullable(),
-});
+export const UpdateAiModelLimitSchema = z
+  .object({
+    model: z
+      .string()
+      .trim()
+      .min(1)
+      .max(120)
+      .regex(/^[a-zA-Z0-9._-]+$/, "Invalid model ID"),
+    daily_rpd_limit: z.number().int().min(1).max(1_000_000).nullable().optional(),
+    used_today: z.number().int().min(0).max(1_000_000).nullable().optional(),
+    reset: z.boolean().optional(),
+  })
+  .refine(
+    (v) =>
+      v.reset === true ||
+      v.daily_rpd_limit !== undefined ||
+      v.used_today !== undefined,
+    { message: "Provide daily_rpd_limit, used_today, or reset." }
+  );
 
 export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;
 export type ParsedDeal = z.infer<typeof ParsedDealSchema>;

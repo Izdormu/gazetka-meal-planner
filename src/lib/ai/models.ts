@@ -59,12 +59,9 @@ export function isGemmaModel(model: string): boolean {
 }
 
 /**
- * Computes the UTC ISO timestamp corresponding to 00:00:00 today in
- * America/Los_Angeles (Google AI Free-Tier RPD reset window).
- * Probes shortOffset at +8h UTC from local midnight (00:00 PST / 01:00 PDT)
- * to avoid DST transition ambiguity.
+ * Returns the current date string (YYYY-MM-DD) in America/Los_Angeles.
  */
-export function getPacificDayStartUtcIso(now: Date = new Date()): string {
+export function getPacificDateString(now: Date = new Date()): string {
   const dateParts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Los_Angeles",
     year: "numeric",
@@ -72,9 +69,24 @@ export function getPacificDayStartUtcIso(now: Date = new Date()): string {
     day: "2-digit",
   }).formatToParts(now);
 
-  const year = Number(dateParts.find((p) => p.type === "year")?.value);
-  const month = Number(dateParts.find((p) => p.type === "month")?.value);
-  const day = Number(dateParts.find((p) => p.type === "day")?.value);
+  const year = dateParts.find((p) => p.type === "year")?.value ?? "1970";
+  const month = dateParts.find((p) => p.type === "month")?.value ?? "01";
+  const day = dateParts.find((p) => p.type === "day")?.value ?? "01";
+
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Computes the UTC ISO timestamp corresponding to 00:00:00 today in
+ * America/Los_Angeles (Google AI Free-Tier RPD reset window).
+ * Probes shortOffset at +8h UTC from local midnight (00:00 PST / 01:00 PDT)
+ * to avoid DST transition ambiguity.
+ */
+export function getPacificDayStartUtcIso(now: Date = new Date()): string {
+  const [yearStr, monthStr, dayStr] = getPacificDateString(now).split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
 
   const utcMidnight = Date.UTC(year, month - 1, day, 0, 0, 0);
   const probeDate = new Date(utcMidnight + 8 * 60 * 60 * 1000);

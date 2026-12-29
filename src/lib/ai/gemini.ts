@@ -10,6 +10,7 @@ import type { Database } from "@/types/database";
 import {
   AI_TASKS,
   getModelDisplayLabel,
+  getPacificDateString,
   getPacificDayStartUtcIso,
   isGemmaModel,
   MODEL_DAILY_RPD_LIMITS,
@@ -21,6 +22,7 @@ import {
 export {
   AI_TASKS,
   getModelDisplayLabel,
+  getPacificDateString,
   getPacificDayStartUtcIso,
   isGemmaModel,
   MODEL_DAILY_RPD_LIMITS,
@@ -79,33 +81,53 @@ export async function fetchPacificDayModelCounts(
   return counts;
 }
 
+export type ModelLimitOverrides = {
+  customLimits: Record<string, number>;
+  usedOffsets: Record<string, number>;
+};
+
 /**
- * Loads admin-edited daily RPD limits from public.ai_model_limits.
+ * Loads admin-edited daily RPD limits and active PT-day used RPD offsets
+ * from public.ai_model_limits.
  */
-export async function fetchCustomModelLimits(
-  admin: SupabaseClient<Database>
-): Promise<Record<string, number>> {
+export async function fetchModelLimitOverrides(
+  admin: SupabaseClient<Database>,
+  todayPtDate: string = getPacificDateString()
+): Promise<ModelLimitOverrides> {
   const { data, error } = await admin
     .from("ai_model_limits")
-    .select("model, daily_rpd_limit");
+    .select("model, daily_rpd_limit, used_offset, used_offset_pt_date");
 
   if (error) {
     throw new Error(`Failed to query ai_model_limits: ${error.message}`);
   }
 
-  const limits: Record<string, number> = {};
+  const customLimits: Record<string, number> = {};
+  const usedOffsets: Record<string, number> = {};
+
   for (const row of data ?? []) {
     const model = row.model?.trim();
     if (!model) continue;
+
     if (
       typeof row.daily_rpd_limit === "number" &&
       Number.isFinite(row.daily_rpd_limit) &&
       row.daily_rpd_limit >= 1
     ) {
-      limits[model] = Math.floor(row.daily_rpd_limit);
+      customLimits[model] = Math.floor(row.daily_rpd_limit);
+    }
+
+    if (
+      row.used_offset_pt_date === todayPtDate &&
+      typeof row.used_offset === "number" &&
+      Number.isFinite(row.used_offset) &&
+      row.used_offset !== 0
+    ) {
+      usedOffsets[model] = Math.trunc(row.used_offset);
     }
   }
-  return limits;
+
+  return { customLimits, usedOffsets };
 }
 
 type TaskRuntimeState = {
@@ -115,8 +137,9 @@ type TaskRuntimeState = {
 };
 
 /**
- * Reads per-task manual override, current PT-day RPD counts, and custom
- * per-model RPD limits. Never throws so DB/config hiccups cannot block AI generation.
+ * Reads per-task manual override, current PT-day RPD counts (including admin
+ * used offsets for today PT), and custom per-model RPD limits.
+ * Never throws so DB/config hiccups cannot block AI generation.
  */
 async function readTaskRuntimeState(task: AiTask): Promise<TaskRuntimeState> {
   try {
@@ -129,20 +152,27 @@ async function readTaskRuntimeState(task: AiTask): Promise<TaskRuntimeState> {
       };
     }
 
-    const [settingResult, todayCounts, customLimits] = await Promise.all([
+    const now = new Date();
+    const todayPtDate = getPacificDateString(now);
+    const ptStartIso = getPacificDayStartUtcIso(now);
+
+    const [settingResult, loggedCounts, overrides] = await Promise.all([
       admin
         .from("ai_task_settings")
         .select("override_model")
         .eq("task", task)
         .maybeSingle(),
-      fetchPacificDayModelCounts(admin),
-      fetchCustomModelLimits(admin).catch((err) => {
+      fetchPacificDayModelCounts(admin, ptStartIso),
+      fetchModelLimitOverrides(admin, todayPtDate).catch((err) => {
         const reason = err instanceof Error ? err.message : String(err);
         console.warn(
           `[gemini] [${task}] Failed to read ai_model_limits, using defaults:`,
           reason
         );
-        return {} as Record<string, number>;
+        return {
+          customLimits: {} as Record<string, number>,
+          usedOffsets: {} as Record<string, number>,
+        };
       }),
     ]);
 
@@ -150,6 +180,14 @@ async function readTaskRuntimeState(task: AiTask): Promise<TaskRuntimeState> {
       console.warn(
         `[gemini] [${task}] Failed to read ai_task_settings:`,
         settingResult.error.message
+      );
+    }
+
+    const effectiveTodayCounts: Record<string, number> = { ...loggedCounts };
+    for (const [model, offset] of Object.entries(overrides.usedOffsets)) {
+      effectiveTodayCounts[model] = Math.max(
+        0,
+        (loggedCounts[model] ?? 0) + offset
       );
     }
 
@@ -161,8 +199,8 @@ async function readTaskRuntimeState(task: AiTask): Promise<TaskRuntimeState> {
 
     return {
       overrideModel,
-      todayCounts,
-      modelLimits: { ...MODEL_DAILY_RPD_LIMITS, ...customLimits },
+      todayCounts: effectiveTodayCounts,
+      modelLimits: { ...MODEL_DAILY_RPD_LIMITS, ...overrides.customLimits },
     };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);

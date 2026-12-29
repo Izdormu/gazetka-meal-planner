@@ -188,6 +188,12 @@ function QuotaProgressCard({
   );
 }
 
+type ModelLimitUpdate = {
+  usedToday?: number | null;
+  dailyRpdLimit?: number | null;
+  reset?: boolean;
+};
+
 function CascadeModelRow({
   item,
   intlLocale,
@@ -205,10 +211,11 @@ function CascadeModelRow({
   isSavingLimit: boolean;
   limitSaved: boolean;
   limitError: string | null;
-  onSaveLimit: (model: string, dailyRpdLimit: number | null) => Promise<boolean>;
+  onSaveLimit: (model: string, update: ModelLimitUpdate) => Promise<boolean>;
 }) {
   const c = dict.adminUsage.cascades;
   const [isEditing, setIsEditing] = useState(false);
+  const [usedInput, setUsedInput] = useState(String(item.used));
   const [limitInput, setLimitInput] = useState(
     item.limit > 0 ? String(item.limit) : ""
   );
@@ -219,7 +226,10 @@ function CascadeModelRow({
       ? `${formatNumber(item.used, intlLocale)} / ${formatNumber(item.limit, intlLocale)} ${c.rpdSuffix}`
       : `${formatNumber(item.used, intlLocale)} ${c.rpdSuffix}`;
 
+  const isModified = item.isCustomLimit || item.hasUsedOffset;
+
   function openEditor() {
+    setUsedInput(String(item.used));
     setLimitInput(item.limit > 0 ? String(item.limit) : "");
     setLocalError(null);
     setIsEditing(true);
@@ -231,19 +241,39 @@ function CascadeModelRow({
   }
 
   async function handleSubmit() {
-    const trimmed = limitInput.trim();
-    const parsed = Number(trimmed);
+    const trimmedUsed = usedInput.trim();
+    const parsedUsed = Number(trimmedUsed);
     if (
-      !trimmed ||
-      !Number.isInteger(parsed) ||
-      parsed < 1 ||
-      parsed > 1_000_000
+      !trimmedUsed ||
+      !Number.isInteger(parsedUsed) ||
+      parsedUsed < 0 ||
+      parsedUsed > 1_000_000
     ) {
-      setLocalError(c.invalidLimitError);
+      setLocalError(c.invalidUsedError);
       return;
     }
+
+    const trimmedLimit = limitInput.trim();
+    let dailyRpdLimit: number | undefined;
+    if (trimmedLimit.length > 0 || item.limit > 0) {
+      const parsedLimit = Number(trimmedLimit);
+      if (
+        !trimmedLimit ||
+        !Number.isInteger(parsedLimit) ||
+        parsedLimit < 1 ||
+        parsedLimit > 1_000_000
+      ) {
+        setLocalError(c.invalidLimitError);
+        return;
+      }
+      dailyRpdLimit = parsedLimit;
+    }
+
     setLocalError(null);
-    const ok = await onSaveLimit(item.model, parsed);
+    const ok = await onSaveLimit(item.model, {
+      usedToday: parsedUsed,
+      ...(dailyRpdLimit !== undefined ? { dailyRpdLimit } : {}),
+    });
     if (ok) {
       setIsEditing(false);
     }
@@ -251,7 +281,7 @@ function CascadeModelRow({
 
   async function handleReset() {
     setLocalError(null);
-    const ok = await onSaveLimit(item.model, null);
+    const ok = await onSaveLimit(item.model, { reset: true });
     if (ok) {
       setIsEditing(false);
     }
@@ -274,7 +304,7 @@ function CascadeModelRow({
             <p className="truncate text-xs font-semibold text-foreground">
               {item.label}
             </p>
-            {item.isCustomLimit && (
+            {isModified && (
               <span className="shrink-0 rounded-full border border-savings/40 bg-savings-soft px-1.5 py-0.5 text-[9px] font-semibold text-savings">
                 {c.customLimitBadge}
               </span>
@@ -318,67 +348,110 @@ function CascadeModelRow({
           )}
         </div>
       ) : (
-        <div className="flex items-center gap-1.5 pt-0.5">
-          <Input
-            id={`ai-limit-input-${item.model}`}
-            type="number"
-            min={1}
-            max={1_000_000}
-            step={1}
-            value={limitInput}
-            disabled={isSavingLimit}
-            onChange={(e) => setLimitInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void handleSubmit();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                closeEditor();
-              }
-            }}
-            aria-label={`${c.editLimitAria}: ${item.label}`}
-            className="h-7 min-w-0 flex-1 px-2 font-mono text-xs tabular-nums"
-          />
-          <button
-            id={`ai-limit-save-${item.model}`}
-            type="button"
-            disabled={isSavingLimit}
-            onClick={() => void handleSubmit()}
-            aria-label={c.saveLimitCta}
-            title={c.saveLimitCta}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-colors hover:bg-[#155738] disabled:opacity-60 cursor-pointer"
-          >
-            {isSavingLimit ? (
-              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Check className="h-3.5 w-3.5" />
-            )}
-          </button>
-          {item.isCustomLimit && item.defaultLimit > 0 && (
+        <div className="space-y-1.5 pt-0.5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="space-y-0.5">
+              <label
+                htmlFor={`ai-used-input-${item.model}`}
+                className="block text-[10px] font-medium text-muted-foreground"
+              >
+                {c.usedInputLabel}
+              </label>
+              <Input
+                id={`ai-used-input-${item.model}`}
+                type="number"
+                min={0}
+                max={1_000_000}
+                step={1}
+                value={usedInput}
+                disabled={isSavingLimit}
+                onChange={(e) => setUsedInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleSubmit();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    closeEditor();
+                  }
+                }}
+                aria-label={`${c.usedInputLabel}: ${item.label}`}
+                className="h-7 w-full px-2 font-mono text-xs tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-0.5">
+              <label
+                htmlFor={`ai-limit-input-${item.model}`}
+                className="block text-[10px] font-medium text-muted-foreground"
+              >
+                {c.limitInputLabel}
+              </label>
+              <Input
+                id={`ai-limit-input-${item.model}`}
+                type="number"
+                min={1}
+                max={1_000_000}
+                step={1}
+                value={limitInput}
+                disabled={isSavingLimit}
+                onChange={(e) => setLimitInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleSubmit();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    closeEditor();
+                  }
+                }}
+                aria-label={`${c.limitInputLabel}: ${item.label}`}
+                className="h-7 w-full px-2 font-mono text-xs tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-1.5">
             <button
-              id={`ai-limit-reset-${item.model}`}
+              id={`ai-limit-save-${item.model}`}
               type="button"
               disabled={isSavingLimit}
-              onClick={() => void handleReset()}
-              aria-label={c.resetLimitCta}
-              title={c.resetLimitCta}
+              onClick={() => void handleSubmit()}
+              aria-label={c.saveLimitCta}
+              title={c.saveLimitCta}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-colors hover:bg-[#155738] disabled:opacity-60 cursor-pointer"
+            >
+              {isSavingLimit ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {isModified && (
+              <button
+                id={`ai-limit-reset-${item.model}`}
+                type="button"
+                disabled={isSavingLimit}
+                onClick={() => void handleReset()}
+                aria-label={c.resetLimitCta}
+                title={c.resetLimitCta}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-60 cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            )}
+            <button
+              id={`ai-limit-cancel-${item.model}`}
+              type="button"
+              disabled={isSavingLimit}
+              onClick={closeEditor}
+              aria-label={c.cancelEditCta}
+              title={c.cancelEditCta}
               className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-60 cursor-pointer"
             >
-              <RotateCcw className="h-3 w-3" />
+              <X className="h-3.5 w-3.5" />
             </button>
-          )}
-          <button
-            id={`ai-limit-cancel-${item.model}`}
-            type="button"
-            disabled={isSavingLimit}
-            onClick={closeEditor}
-            aria-label={c.cancelEditCta}
-            title={c.cancelEditCta}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-60 cursor-pointer"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+          </div>
         </div>
       )}
 
@@ -444,7 +517,7 @@ function TaskCascadeCard({
   onSaveOverride: (task: AiTask, overrideModel: string | null) => Promise<void>;
   onSaveModelLimit: (
     model: string,
-    dailyRpdLimit: number | null
+    update: ModelLimitUpdate
   ) => Promise<boolean>;
 }) {
   const c = dict.adminUsage.cascades;
@@ -775,7 +848,7 @@ export function AdminUsageClient({
 
   async function handleSaveModelLimit(
     model: string,
-    dailyRpdLimit: number | null
+    update: ModelLimitUpdate
   ): Promise<boolean> {
     setSavingLimitModel(model);
     setSavedLimitModel(null);
@@ -785,7 +858,16 @@ export function AdminUsageClient({
       const response = await fetch("/api/admin/ai-model-limits", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, daily_rpd_limit: dailyRpdLimit }),
+        body: JSON.stringify({
+          model,
+          ...(update.reset ? { reset: true } : {}),
+          ...(update.usedToday !== undefined
+            ? { used_today: update.usedToday }
+            : {}),
+          ...(update.dailyRpdLimit !== undefined
+            ? { daily_rpd_limit: update.dailyRpdLimit }
+            : {}),
+        }),
       });
 
       const payload = (await response.json().catch(() => null)) as

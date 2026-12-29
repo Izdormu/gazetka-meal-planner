@@ -19,11 +19,12 @@
 | **#9b-fix2** | `997d8d0` | Sprint 4 Polish — Rename repeat button to `Powtórz jutro` & fix `/shopping` toggle race / mutual exclusion | Done |
 | **#10** | `60b9930` | Sprint 5 — PL/UA i18n switcher (`008_sprint5_language_and_days.sql`), 1–7 day plans, profile language sync & localized Google OAuth | Done |
 | **#10-cascade** | `70db20f` | Disjoint Task-Specific Model Cascades (`009_ai_task_settings.sql`), PT RPD Tracker & Admin Manual Model Switcher | Done |
-| **#10-limits** | *(pending)* | Admin-Editable Per-Model Daily RPD Limits (`010_ai_model_limits.sql`, `PATCH /api/admin/ai-model-limits`, inline editor) | Done |
+| **#10-limits** | `683d1e0` | Admin-Editable Per-Model Daily RPD Limits (`010_ai_model_limits.sql`, `PATCH /api/admin/ai-model-limits`, inline editor) | Done |
+| **#10-limits-fix** | *(pending)* | Editable Both Used RPD (PT-day auto-resetting offset) & Daily RPD Limit (`011_ai_model_used_offset.sql`, 2-field editor) | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10-limits)
+## Summary of Latest Steps (#5–#10-limits-fix)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -90,6 +91,16 @@
 - Upgraded `generateContentWithFallback()` (`src/lib/ai/gemini.ts`) to accept `task: AiTask`, read `ai_task_settings` + PT-day `ai_usage_logs` counts (non-blocking `try/catch`), pre-filter exhausted models in Auto mode or try `override_model` first with fallback on failure, strip `thinkingConfig` for Gemma models, and enforce a `<= 52s` total wall-clock budget.
 - Wired `task` into `POST /api/parse-flyer` (PDF & image branches), `POST /api/generate-plan`, and `POST /api/swap-meal` (with markdown code-fence stripping before `JSON.parse`).
 - Added `src/lib/admin/ai-settings.ts`, admin-guarded `GET`/`PATCH /api/admin/ai-settings`, PL/UA i18n labels (`types.ts`, `pl.ts`, `ua.ts`), localized `AdminNavTabs`, and upgraded `/admin/usage` with 3 task cascade cards, PT-day RPD progress bars, `Active`/`Exhausted`/`Reserve` badges, `Manual Override` badge, instant-save model dropdown, and custom model ID input.
+
+### Крок #10-limits (`683d1e0`) — Admin-Editable Per-Model Daily RPD Limits
+- Applied non-destructive `supabase/migrations/010_ai_model_limits.sql` on live Supabase (`icxlfmmbqahkxhobnxur`): created private `public.ai_model_limits` table (`RLS` enabled, `service_role` only, `CHECK 1..1_000_000`).
+- Added `AiModelLimitRow` (`src/types/database.ts`), `UpdateAiModelLimitSchema` (`src/lib/schemas.ts`), `fetchCustomModelLimits()` (`src/lib/ai/gemini.ts`), `defaultLimit` / `isCustomLimit` (`src/lib/admin/ai-settings.ts`), `PATCH /api/admin/ai-model-limits`, and inline RPD limit editor on `/admin/usage`.
+
+### Крок #10-limits-fix — Editable Used RPD (PT-Day Offset) & Daily RPD Limit
+- Applied non-destructive `supabase/migrations/011_ai_model_used_offset.sql` on live Supabase (`icxlfmmbqahkxhobnxur`): made `daily_rpd_limit` nullable and added `used_offset` (`INTEGER NOT NULL DEFAULT 0`) + `used_offset_pt_date` (`TEXT NULL`, `YYYY-MM-DD`).
+- Added `getPacificDateString()` (`src/lib/ai/models.ts`), `fetchModelLimitOverrides()` (`src/lib/ai/gemini.ts`), and merged active PT-day `usedOffsets` into both `readTaskRuntimeState()` (Auto cascade pre-filtering) and `getAdminAiCascadeOverview()` (`src/lib/admin/ai-settings.ts`).
+- Upgraded `PATCH /api/admin/ai-model-limits` and `UpdateAiModelLimitSchema` to accept `used_today`, `daily_rpd_limit`, or `reset: true`, computing `used_offset = used_today - loggedToday` so future requests continue incrementing on top and the offset auto-resets at `00:00 PT`.
+- Replaced the single-field inline editor in `CascadeModelRow` (`admin-usage-client.tsx`) with two clearly labeled inputs (**Użyto / Використано** and **Limit RPD / Ліміт RPD**) in PL/UA.
 
 ---
 

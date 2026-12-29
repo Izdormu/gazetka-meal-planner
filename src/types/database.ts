@@ -149,7 +149,9 @@ export type AiTaskSettingRow = {
 
 export type AiModelLimitRow = {
   model: string;
-  daily_rpd_limit: number;
+  daily_rpd_limit: number | null;
+  used_offset: number;
+  used_offset_pt_date: string | null;
   updated_at: string;
 };
 
@@ -389,12 +391,16 @@ export type Database = {
         Row: AiModelLimitRow;
         Insert: {
           model: string;
-          daily_rpd_limit: number;
+          daily_rpd_limit?: number | null;
+          used_offset?: number;
+          used_offset_pt_date?: string | null;
           updated_at?: string;
         };
         Update: {
           model?: string;
-          daily_rpd_limit?: number;
+          daily_rpd_limit?: number | null;
+          used_offset?: number;
+          used_offset_pt_date?: string | null;
           updated_at?: string;
         };
         Relationships: [];

@@ -436,10 +436,13 @@ export interface Dictionary {
       poolTotalLabel: string;
       customModelLabel: string;
       editLimitAria: string;
+      usedInputLabel: string;
+      limitInputLabel: string;
       saveLimitCta: string;
       cancelEditCta: string;
       resetLimitCta: string;
       customLimitBadge: string;
+      invalidUsedError: string;
       invalidLimitError: string;
       limitSavedNotice: string;
       limitSaveFailed: string;
