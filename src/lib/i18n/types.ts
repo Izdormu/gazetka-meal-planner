@@ -187,6 +187,29 @@ export interface Dictionary {
       dairy: string;
       dryGoods: string;
     };
+    quickAdd: {
+      title: string;
+      subtitle: string;
+      collapseCta: string;
+      expandCta: string;
+      produceTab: string;
+      allDealsTab: string;
+      searchPlaceholder: string;
+      addCta: string;
+      addingCta: string;
+      manualBadge: string;
+      emptyProduce: string;
+      showAllCta: string;
+      emptyAll: string;
+      emptySearch: string;
+      increaseQtyAria: string;
+      decreaseQtyAria: string;
+      removeItemAria: string;
+      addFailed: string;
+      removeFailed: string;
+      alreadyInList: string;
+      manualOnlyAction: string;
+    };
   };
   profile: {
     title: string;

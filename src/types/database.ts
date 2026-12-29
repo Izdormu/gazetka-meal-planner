@@ -119,6 +119,7 @@ export type ShoppingItemRow = {
   aisle_category: string;
   is_bought: boolean;
   already_at_home: boolean;
+  is_manual: boolean;
   created_at: string;
 };
 
@@ -316,6 +317,7 @@ export type Database = {
           aisle_category: string;
           is_bought?: boolean;
           already_at_home?: boolean;
+          is_manual?: boolean;
           created_at?: string;
         };
         Update: {
@@ -330,6 +332,7 @@ export type Database = {
           aisle_category?: string;
           is_bought?: boolean;
           already_at_home?: boolean;
+          is_manual?: boolean;
           created_at?: string;
         };
         Relationships: [

@@ -163,12 +163,21 @@ export const UpdateShoppingItemSchema = z
   .object({
     is_bought: z.boolean().optional(),
     already_at_home: z.boolean().optional(),
+    packages_count: z.number().int().min(1).max(20).optional(),
   })
   .refine(
     (value) =>
-      value.is_bought !== undefined || value.already_at_home !== undefined,
-    { message: "Provide at least one toggle field." }
+      value.is_bought !== undefined ||
+      value.already_at_home !== undefined ||
+      value.packages_count !== undefined,
+    { message: "Provide at least one updatable field." }
   );
+
+export const AddManualShoppingItemSchema = z.object({
+  planId: z.string().uuid(),
+  dealId: z.string().uuid(),
+  packagesCount: z.number().int().min(1).max(20).optional().default(1),
+});
 
 export const SwapMealRequestSchema = z.object({
   plan_id: z.string().uuid(),
@@ -245,6 +254,9 @@ export type GeneratedPlanOutput = z.infer<typeof GeneratedPlanOutputSchema>;
 export type GeneratedMeal = z.infer<typeof GeneratedMealSchema>;
 export type GeneratedPlan = z.infer<typeof GeneratedPlanSchema>;
 export type UpdateShoppingItemInput = z.infer<typeof UpdateShoppingItemSchema>;
+export type AddManualShoppingItemInput = z.infer<
+  typeof AddManualShoppingItemSchema
+>;
 export type SwapMealRequest = z.infer<typeof SwapMealRequestSchema>;
 export type CookTwoDaysRequest = z.infer<typeof CookTwoDaysRequestSchema>;
 export type SwappedMealOutput = z.infer<typeof SwappedMealOutputSchema>;

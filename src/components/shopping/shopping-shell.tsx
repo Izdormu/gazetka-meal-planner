@@ -7,12 +7,20 @@ import {
   AlertCircle,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Home,
   Info,
+  Loader2,
   LogIn,
+  Minus,
   Package,
+  Plus,
   ReceiptText,
+  Search,
   ShoppingBasket,
+  Sparkles,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -22,7 +30,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { useLocale } from "@/components/i18n/locale-provider";
+import {
+  formatPackageWeightUnit,
+  getDiscountPercent,
+  isProduceDeal,
+  sortProduceDeals,
+} from "@/lib/flyers/produce-filter";
 import { formatDaysCount } from "@/lib/i18n";
 import {
   resolveIngredientAmountG,
@@ -32,7 +47,11 @@ import { normalizePlanMode } from "@/lib/modes";
 import { persistSelectedPlanId } from "@/lib/selected-plan";
 import { getStoreStapleById } from "@/lib/store-staples";
 import { cn } from "@/lib/utils";
-import type { ShoppingItemRow } from "@/types/database";
+import type {
+  PlanStoreChoice,
+  ShoppingItemRow,
+  StoreSlug,
+} from "@/types/database";
 import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
 
 function formatPln(amount: number): string {
@@ -137,6 +156,7 @@ interface ShoppingShellProps {
   isAuthenticated: boolean;
   initialPlans: SavedPlanBundle[];
   initialDealsById: Record<string, DealSummary>;
+  initialActiveDeals?: DealSummary[];
   initialSelectedPlanId?: string;
 }
 
@@ -144,6 +164,7 @@ export function ShoppingShell({
   isAuthenticated,
   initialPlans,
   initialDealsById,
+  initialActiveDeals = [],
   initialSelectedPlanId,
 }: ShoppingShellProps) {
   const router = useRouter();
@@ -159,6 +180,15 @@ export function ShoppingShell({
   const [pendingItemIds, setPendingItemIds] = useState<Record<string, boolean>>(
     {}
   );
+  const [deletingItemIds, setDeletingItemIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [addingDealIds, setAddingDealIds] = useState<Record<string, boolean>>(
+    {}
+  );
+  const [quickAddExpanded, setQuickAddExpanded] = useState(true);
+  const [quickAddTab, setQuickAddTab] = useState<"produce" | "all">("produce");
+  const [searchQuery, setSearchQuery] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Refs read/written strictly inside event handlers & effects (latest-wins race guard).
@@ -166,7 +196,7 @@ export function ShoppingShell({
   const inFlightItemsRef = useRef<Set<string>>(new Set());
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Sync cleanly when router.refresh() returns fresh server props without clobbering active toggles.
+  // Sync cleanly when router.refresh() returns fresh server props without clobbering active toggles/qty/deletes.
   if (initialPlans !== prevInitialPlans) {
     setPrevInitialPlans(initialPlans);
     setPlans((currentPlans) => {
@@ -178,21 +208,25 @@ export function ShoppingShell({
           }
         }
       }
-      if (localItemsById.size === 0) {
+      const hasDeleting = Object.keys(deletingItemIds).length > 0;
+      if (localItemsById.size === 0 && !hasDeleting) {
         return initialPlans;
       }
       return initialPlans.map((bundle) => ({
         ...bundle,
-        shoppingItems: bundle.shoppingItems.map((row) => {
-          const pendingLocal = localItemsById.get(row.id);
-          return pendingLocal
-            ? {
-                ...row,
-                is_bought: pendingLocal.is_bought,
-                already_at_home: pendingLocal.already_at_home,
-              }
-            : row;
-        }),
+        shoppingItems: bundle.shoppingItems
+          .filter((row) => !deletingItemIds[row.id])
+          .map((row) => {
+            const pendingLocal = localItemsById.get(row.id);
+            return pendingLocal
+              ? {
+                  ...row,
+                  is_bought: pendingLocal.is_bought,
+                  already_at_home: pendingLocal.already_at_home,
+                  packages_count: pendingLocal.packages_count,
+                }
+              : row;
+          }),
       }));
     });
     setSelectedPlanId((current) =>
@@ -202,7 +236,7 @@ export function ShoppingShell({
 
   if (initialDealsById !== prevInitialDeals) {
     setPrevInitialDeals(initialDealsById);
-    setDealsById(initialDealsById);
+    setDealsById((current) => ({ ...current, ...initialDealsById }));
   }
 
   useEffect(() => {
@@ -295,10 +329,13 @@ export function ShoppingShell({
           ? `staple:${item.staple_id}`
           : null;
       const usage = itemKey ? usageByItemKey.get(itemKey) : undefined;
-      const totalRequiredG = Math.round(usage?.totalRequiredG ?? 0);
+      const totalRequiredG = item.is_manual
+        ? 0
+        : Math.round(usage?.totalRequiredG ?? 0);
       const effectiveWeightG = getEffectivePackageWeightG(item, dealsById);
-      const displayPackagesCount =
-        effectiveWeightG > 0 && totalRequiredG > 0
+      const displayPackagesCount = item.is_manual
+        ? Math.max(1, item.packages_count)
+        : effectiveWeightG > 0 && totalRequiredG > 0
           ? Math.max(1, Math.ceil(totalRequiredG / effectiveWeightG))
           : Math.max(1, item.packages_count);
 
@@ -306,12 +343,64 @@ export function ShoppingShell({
         effectiveWeightG,
         totalRequiredG,
         displayPackagesCount,
-        mealUsages: usage?.mealUsages ?? [],
+        mealUsages: item.is_manual ? [] : (usage?.mealUsages ?? []),
       });
     }
 
     return map;
   }, [activeBundle, dealsById, usageByItemKey]);
+
+  const activePlanStore = useMemo<PlanStoreChoice>(() => {
+    if (!activeBundle) return "mix";
+    const stores = new Set<StoreSlug>();
+    for (const meal of activeBundle.meals) {
+      for (const ing of meal.ingredients_used) {
+        if (ing.deal_id && dealsById[ing.deal_id]) {
+          stores.add(dealsById[ing.deal_id].store);
+        }
+      }
+    }
+    for (const item of activeBundle.shoppingItems) {
+      if (!item.is_manual && item.deal_id && dealsById[item.deal_id]) {
+        stores.add(dealsById[item.deal_id].store);
+      }
+    }
+    if (stores.size === 1) {
+      return Array.from(stores)[0];
+    }
+    return "mix";
+  }, [activeBundle, dealsById]);
+
+  const availableQuickAddDeals = useMemo(() => {
+    if (!activeBundle) return [];
+    const existingDealIds = new Set<string>();
+    for (const item of activeBundle.shoppingItems) {
+      if (item.deal_id) {
+        existingDealIds.add(item.deal_id);
+      }
+    }
+    return initialActiveDeals.filter((deal) => {
+      if (existingDealIds.has(deal.id)) return false;
+      if (activePlanStore !== "mix" && deal.store !== activePlanStore) {
+        return false;
+      }
+      return true;
+    });
+  }, [activeBundle, initialActiveDeals, activePlanStore]);
+
+  const produceQuickAddDeals = useMemo(
+    () => sortProduceDeals(availableQuickAddDeals.filter(isProduceDeal)),
+    [availableQuickAddDeals]
+  );
+
+  const filteredAllDeals = useMemo(() => {
+    const trimmed = searchQuery.trim().toLowerCase();
+    if (!trimmed) return availableQuickAddDeals;
+    return availableQuickAddDeals.filter((deal) => {
+      const hay = `${deal.name} ${deal.category} ${deal.promo_condition ?? ""}`.toLowerCase();
+      return hay.includes(trimmed);
+    });
+  }, [availableQuickAddDeals, searchQuery]);
 
   const summary = useMemo(() => {
     if (!activeBundle) {
@@ -505,6 +594,234 @@ export function ShoppingShell({
     }
   }
 
+  async function handleAddManualDeal(deal: DealSummary) {
+    if (!activeBundle || addingDealIds[deal.id]) return;
+    setErrorMessage(null);
+
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+
+    setAddingDealIds((prev) => ({ ...prev, [deal.id]: true }));
+    try {
+      const response = await fetch("/api/shopping-items/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          planId: activeBundle.plan.id,
+          dealId: deal.id,
+          packagesCount: 1,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        item?: ShoppingItemRow;
+        deal?: DealSummary;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.item) {
+        throw new Error(payload?.error || dict.shopping.quickAdd.addFailed);
+      }
+
+      const addedItem = payload.item;
+      const addedDeal = payload.deal ?? deal;
+      setDealsById((prev) => ({ ...prev, [addedDeal.id]: addedDeal }));
+      setPlans((prev) =>
+        prev.map((bundle) => {
+          if (bundle.plan.id !== activeBundle.plan.id) return bundle;
+          const exists = bundle.shoppingItems.some(
+            (row) => row.id === addedItem.id
+          );
+          return {
+            ...bundle,
+            shoppingItems: exists
+              ? bundle.shoppingItems.map((row) =>
+                  row.id === addedItem.id ? addedItem : row
+                )
+              : [...bundle.shoppingItems, addedItem],
+          };
+        })
+      );
+      if (inFlightItemsRef.current.size === 0) {
+        scheduleDebouncedRefresh();
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : dict.shopping.quickAdd.addFailed
+      );
+    } finally {
+      setAddingDealIds((prev) => {
+        const next = { ...prev };
+        delete next[deal.id];
+        return next;
+      });
+    }
+  }
+
+  async function handleUpdateManualQuantity(
+    item: ShoppingItemRow,
+    delta: number
+  ) {
+    if (!activeBundle || !item.is_manual) return;
+    const prevCount = Math.max(1, item.packages_count);
+    const nextCount = Math.min(20, Math.max(1, prevCount + delta));
+    if (nextCount === prevCount) return;
+
+    setErrorMessage(null);
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+
+    const seq = (requestSeqRef.current[item.id] ?? 0) + 1;
+    requestSeqRef.current[item.id] = seq;
+    inFlightItemsRef.current.add(item.id);
+    setPendingItemIds((prev) => ({ ...prev, [item.id]: true }));
+
+    setPlans((prev) =>
+      prev.map((bundle) => {
+        if (bundle.plan.id !== activeBundle.plan.id) return bundle;
+        return {
+          ...bundle,
+          shoppingItems: bundle.shoppingItems.map((row) =>
+            row.id === item.id ? { ...row, packages_count: nextCount } : row
+          ),
+        };
+      })
+    );
+
+    try {
+      const response = await fetch(`/api/shopping-items/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ packages_count: nextCount }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        item?: ShoppingItemRow;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.item) {
+        throw new Error(payload?.error || dict.shopping.updateFailed);
+      }
+
+      if (requestSeqRef.current[item.id] === seq) {
+        setPlans((prev) =>
+          prev.map((bundle) => {
+            if (bundle.plan.id !== activeBundle.plan.id) return bundle;
+            return {
+              ...bundle,
+              shoppingItems: bundle.shoppingItems.map((row) =>
+                row.id === item.id ? payload.item! : row
+              ),
+            };
+          })
+        );
+      }
+    } catch (err) {
+      if (requestSeqRef.current[item.id] === seq) {
+        setPlans((prev) =>
+          prev.map((bundle) => {
+            if (bundle.plan.id !== activeBundle.plan.id) return bundle;
+            return {
+              ...bundle,
+              shoppingItems: bundle.shoppingItems.map((row) =>
+                row.id === item.id ? { ...row, packages_count: prevCount } : row
+              ),
+            };
+          })
+        );
+        setErrorMessage(
+          err instanceof Error ? err.message : dict.shopping.updateFailed
+        );
+      }
+    } finally {
+      if (requestSeqRef.current[item.id] === seq) {
+        inFlightItemsRef.current.delete(item.id);
+        setPendingItemIds((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+        if (inFlightItemsRef.current.size === 0) {
+          scheduleDebouncedRefresh();
+        }
+      }
+    }
+  }
+
+  async function handleDeleteManualItem(item: ShoppingItemRow) {
+    if (!activeBundle || !item.is_manual || deletingItemIds[item.id]) return;
+    setErrorMessage(null);
+
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+
+    const planId = activeBundle.plan.id;
+    const backup = item;
+    inFlightItemsRef.current.add(item.id);
+    setDeletingItemIds((prev) => ({ ...prev, [item.id]: true }));
+    setPlans((prev) =>
+      prev.map((bundle) => {
+        if (bundle.plan.id !== planId) return bundle;
+        return {
+          ...bundle,
+          shoppingItems: bundle.shoppingItems.filter(
+            (row) => row.id !== item.id
+          ),
+        };
+      })
+    );
+
+    try {
+      const response = await fetch(`/api/shopping-items/${item.id}`, {
+        method: "DELETE",
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        deletedId?: string;
+        error?: string;
+      } | null;
+
+      if (!response.ok) {
+        throw new Error(payload?.error || dict.shopping.quickAdd.removeFailed);
+      }
+    } catch (err) {
+      setPlans((prev) =>
+        prev.map((bundle) => {
+          if (bundle.plan.id !== planId) return bundle;
+          const exists = bundle.shoppingItems.some(
+            (row) => row.id === backup.id
+          );
+          return {
+            ...bundle,
+            shoppingItems: exists
+              ? bundle.shoppingItems
+              : [...bundle.shoppingItems, backup],
+          };
+        })
+      );
+      setErrorMessage(
+        err instanceof Error ? err.message : dict.shopping.quickAdd.removeFailed
+      );
+    } finally {
+      inFlightItemsRef.current.delete(item.id);
+      setDeletingItemIds((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      if (inFlightItemsRef.current.size === 0) {
+        scheduleDebouncedRefresh();
+      }
+    }
+  }
+
   if (!isAuthenticated) {
     return (
       <div className="flex flex-col gap-5">
@@ -681,6 +998,209 @@ export function ShoppingShell({
         </div>
       )}
 
+      {/* Quick-add promo fruits & extra flyer deals */}
+      {initialActiveDeals.length > 0 && (
+        <Card className="border-primary/20">
+          <CardHeader className="py-3.5 pb-2.5">
+            <div className="flex items-start justify-between gap-2.5">
+              <div className="min-w-0">
+                <CardTitle className="flex items-center gap-1.5 text-sm font-semibold">
+                  <Sparkles className="h-4 w-4 shrink-0 text-primary" />
+                  <span>{dict.shopping.quickAdd.title}</span>
+                </CardTitle>
+                <CardDescription className="mt-1 text-xs leading-relaxed">
+                  {dict.shopping.quickAdd.subtitle}
+                </CardDescription>
+              </div>
+              <button
+                id="shopping-quick-add-toggle"
+                type="button"
+                aria-expanded={quickAddExpanded}
+                onClick={() => setQuickAddExpanded((prev) => !prev)}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+              >
+                <span>
+                  {quickAddExpanded
+                    ? dict.shopping.quickAdd.collapseCta
+                    : dict.shopping.quickAdd.expandCta}
+                </span>
+                {quickAddExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          </CardHeader>
+
+          {quickAddExpanded && (
+            <CardContent className="space-y-3 pt-0 pb-4">
+              {/* Filter pills */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-secondary/65 p-1">
+                <button
+                  id="shopping-quick-add-tab-produce"
+                  type="button"
+                  aria-pressed={quickAddTab === "produce"}
+                  onClick={() => setQuickAddTab("produce")}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer",
+                    quickAddTab === "produce"
+                      ? "bg-card text-primary shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span className="truncate">
+                    {dict.shopping.quickAdd.produceTab}
+                  </span>
+                  <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                    {produceQuickAddDeals.length}
+                  </span>
+                </button>
+                <button
+                  id="shopping-quick-add-tab-all"
+                  type="button"
+                  aria-pressed={quickAddTab === "all"}
+                  onClick={() => setQuickAddTab("all")}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-all cursor-pointer",
+                    quickAddTab === "all"
+                      ? "bg-card text-primary shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span className="truncate">
+                    {dict.shopping.quickAdd.allDealsTab}
+                  </span>
+                  <span className="rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                    {availableQuickAddDeals.length}
+                  </span>
+                </button>
+              </div>
+
+              {quickAddTab === "all" && (
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="shopping-quick-add-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={dict.shopping.quickAdd.searchPlaceholder}
+                    className="h-9 pl-8 text-xs"
+                  />
+                </div>
+              )}
+
+              {(() => {
+                const visibleDeals =
+                  quickAddTab === "produce"
+                    ? produceQuickAddDeals
+                    : filteredAllDeals;
+
+                if (visibleDeals.length === 0) {
+                  return (
+                    <div className="rounded-xl border border-dashed border-border bg-secondary/25 px-3.5 py-4 text-center text-xs text-muted-foreground">
+                      <p>
+                        {quickAddTab === "produce"
+                          ? dict.shopping.quickAdd.emptyProduce
+                          : searchQuery.trim()
+                            ? dict.shopping.quickAdd.emptySearch
+                            : dict.shopping.quickAdd.emptyAll}
+                      </p>
+                      {quickAddTab === "produce" &&
+                        availableQuickAddDeals.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setQuickAddTab("all")}
+                            className="mt-2 font-semibold text-primary hover:underline cursor-pointer"
+                          >
+                            {dict.shopping.quickAdd.showAllCta}
+                          </button>
+                        )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                    {visibleDeals.map((deal) => {
+                      const unitLabel = formatPackageWeightUnit(
+                        deal.package_weight_g
+                      );
+                      const discountPct = getDiscountPercent(
+                        deal.promo_price_pln,
+                        deal.regular_price_pln
+                      );
+                      const isAdding = Boolean(addingDealIds[deal.id]);
+
+                      return (
+                        <div
+                          key={deal.id}
+                          className="flex items-center justify-between gap-2.5 rounded-xl border border-border bg-card p-2.5"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <p className="truncate text-xs font-semibold text-foreground">
+                              {deal.name}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="font-mono font-bold tabular-nums text-foreground">
+                                {formatPln(deal.promo_price_pln)}{" "}
+                                {dict.shopping.currency}
+                                {unitLabel ? ` / ${unitLabel}` : ""}
+                              </span>
+                              {deal.regular_price_pln !== null &&
+                                deal.regular_price_pln >
+                                  deal.promo_price_pln && (
+                                  <span className="font-mono text-[10px] tabular-nums text-muted-foreground line-through">
+                                    {formatPln(deal.regular_price_pln)}
+                                  </span>
+                                )}
+                              {discountPct !== null && (
+                                <Badge
+                                  variant="accent"
+                                  className="border-savings/30 bg-savings-soft px-1.5 py-0 font-mono text-[10px] text-savings"
+                                >
+                                  -{discountPct}%
+                                </Badge>
+                              )}
+                              {activePlanStore === "mix" && (
+                                <span
+                                  className={cn(
+                                    "h-1.5 w-1.5 shrink-0 rounded-full",
+                                    deal.store === "biedronka"
+                                      ? "bg-[#E1251B]"
+                                      : "bg-[#0050AA]"
+                                  )}
+                                  title={dict.stores[deal.store]}
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            id={`shopping-quick-add-btn-${deal.id}`}
+                            type="button"
+                            disabled={isAdding}
+                            onClick={() => handleAddManualDeal(deal)}
+                            className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-[#155738] disabled:opacity-60 cursor-pointer"
+                          >
+                            {isAdding ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <span>{dict.shopping.quickAdd.addCta}</span>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </CardContent>
+          )}
+        </Card>
+      )}
+
       {/* Aisle groups */}
       {groupedAisles.length === 0 ? (
         <Card>
@@ -753,6 +1273,15 @@ export function ShoppingShell({
                                 {packageBreakdown}
                               </Badge>
 
+                              {item.is_manual && (
+                                <Badge
+                                  variant="accent"
+                                  className="px-2 py-0 text-[10px]"
+                                >
+                                  {dict.shopping.quickAdd.manualBadge}
+                                </Badge>
+                              )}
+
                               {linkedDeal ? (
                                 <span className="inline-flex items-center gap-1">
                                   <span
@@ -795,6 +1324,55 @@ export function ShoppingShell({
                             )}
                           </div>
                         </div>
+
+                        {/* Quantity stepper & remove button for manual standalone items */}
+                        {item.is_manual && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-secondary/35 px-2.5 py-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                id={`shopping-qty-dec-${item.id}`}
+                                type="button"
+                                aria-label={
+                                  dict.shopping.quickAdd.decreaseQtyAria
+                                }
+                                disabled={item.packages_count <= 1}
+                                onClick={() =>
+                                  handleUpdateManualQuantity(item, -1)
+                                }
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-secondary disabled:opacity-40 cursor-pointer"
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </button>
+                              <span className="min-w-8 text-center font-mono text-xs font-bold tabular-nums text-foreground">
+                                {displayPackagesCount}
+                              </span>
+                              <button
+                                id={`shopping-qty-inc-${item.id}`}
+                                type="button"
+                                aria-label={
+                                  dict.shopping.quickAdd.increaseQtyAria
+                                }
+                                disabled={item.packages_count >= 20}
+                                onClick={() =>
+                                  handleUpdateManualQuantity(item, 1)
+                                }
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-secondary disabled:opacity-40 cursor-pointer"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+
+                            <button
+                              id={`shopping-remove-${item.id}`}
+                              type="button"
+                              aria-label={dict.shopping.quickAdd.removeItemAria}
+                              onClick={() => handleDeleteManualItem(item)}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
 
                         {/* Meals referencing this ingredient */}
                         {usedInMeals.length > 0 && (

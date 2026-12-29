@@ -268,6 +268,34 @@ export const plDictionary: Dictionary = {
       dairy: "Nabiał i jaja",
       dryGoods: "Produkty sypkie i spiżarnia",
     },
+    quickAdd: {
+      title: "Promocyjne owoce i dodatki z gazetki",
+      subtitle:
+        "Dorzuć świeże owoce, przekąski lub inne promocje jednym kliknięciem — nie znikną po Smart Swap.",
+      collapseCta: "Zwiń",
+      expandCta: "Rozwiń",
+      produceTab: "Owoce i warzywa",
+      allDealsTab: "Wszystkie promocje",
+      searchPlaceholder: "Szukaj promocji (np. kawa, jogurt, banany)...",
+      addCta: "+ Dodaj",
+      addingCta: "Dodaję...",
+      manualBadge: "Dodatek / Przekąska",
+      emptyProduce:
+        "Wszystkie promocyjne owoce i warzywa z tej gazetki są już w koszyku lub brak ich w aktualnej ofercie.",
+      showAllCta: "Pokaż wszystkie promocje",
+      emptyAll:
+        "Wszystkie aktywne promocje dla tego sklepu są już na Twojej liście zakupów.",
+      emptySearch: "Brak promocji pasujących do wpisanego hasła.",
+      increaseQtyAria: "Zwiększ liczbę opakowań",
+      decreaseQtyAria: "Zmniejsz liczbę opakowań",
+      removeItemAria: "Usuń dodatek z listy",
+      addFailed: "Nie udało się dodać promocji do koszyka.",
+      removeFailed: "Nie udało się usunąć produktu z koszyka.",
+      alreadyInList:
+        "Ten produkt jest już w Twoim koszyku z planu posiłków.",
+      manualOnlyAction:
+        "Tę akcję można wykonać tylko dla ręcznie dodanych dodatków.",
+    },
   },
   profile: {
     title: "Twój profil",

@@ -25,11 +25,12 @@
 | **#10-flyers-fix** | `7a07041` | Disjoint `gemini-2.5-flash` PDF reserve, smarter fallback timeouts, 503/504 parse errors & inline flyer date editor (`PATCH /api/flyers/[id]`) | Done |
 | **#10-flyers-retry** | `10ff052` | Full ~56s per-model parse window (`singleAttempt`) + automatic client-orchestrated fallback retry loop | Done |
 | **#10-flyers-diag** | `5090624` | Live log diagnosis: replace 404 models (`gemini-4-helium`, `gemini-3.1-flash-lite-preview`), `thinkingLevel` fix, Gemini file reuse across retries & transparent reason/timer UI | Done |
-| **#10-flyers-sources** | *(pending)* | Compact collapsible Quick Flyer PDF Sources card on `/admin/flyers` (`src/lib/flyers/sources.ts`, PL/UA) | Done |
+| **#10-flyers-sources** | `1567035` | Compact collapsible Quick Flyer PDF Sources card on `/admin/flyers` (`src/lib/flyers/sources.ts`, PL/UA) | Done |
+| **#12** | *(pending)* | Quick-add promo fruits & extra flyer deals on `/shopping` (`012_shopping_items_manual.sql`, protected manual items, CRUD APIs, PL/UA UI) | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10-flyers-sources)
+## Summary of Latest Steps (#5–#12)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -133,10 +134,17 @@
 - Updated `POST /api/parse-flyer` to validate & reuse `geminiFile` (`GeminiFileRefSchema`) across retries (skipping redundant Storage downloads, Files API uploads, and polling; keeping Gemini file alive in `finally` when `nextModel` exists) and return structured `failureCode` + `elapsedSec`.
 - Upgraded `admin-flyers-client.tsx` (`MAX_AUTO_ATTEMPTS = 6`, live `1000ms` timer in button & status banner, `geminiFile` forwarding, localized PL/UA `retryReasons` + `elapsedSecondsUnit`).
 
-### Крок #10-flyers-sources — Quick Flyer PDF Sources Card on `/admin/flyers`
+### Крок #10-flyers-sources (`1567035`) — Quick Flyer PDF Sources Card on `/admin/flyers`
 - Added client-safe config `src/lib/flyers/sources.ts` grouping official and PDF flyer portals for Biedronka (`Biedronka.pl`, `iUlotka.pl`, `DużeRabaty.pl`) and Lidl (`Lidl.pl`, `iUlotka.pl`, `DużeRabaty.pl`).
 - Added localized PL/UA `adminFlyers.quickSources` labels (`types.ts`, `pl.ts`, `ua.ts`).
 - Rendered a compact collapsible 2-column card right above the upload/import form in `admin-flyers-client.tsx` with `target="_blank" rel="noopener noreferrer"`, `ExternalLink` icons, `PDF`/`Oficjalne` badges, and active store highlighting synced with the form selector.
+
+### Крок #12 — Quick-Add Promo Fruits & Extra Flyer Deals on `/shopping`
+- Created and applied non-destructive `supabase/migrations/012_shopping_items_manual.sql` on live Supabase (`icxlfmmbqahkxhobnxur`): added `is_manual boolean not null default false` + index `idx_shopping_items_plan_manual` on `public.shopping_items`.
+- Added client-safe `src/lib/flyers/produce-filter.ts` (`isFruitDeal`, `isProduceDeal`, `sortProduceDeals`, `formatPackageWeightUnit`, `getDiscountPercent`).
+- Updated `src/types/database.ts`, `src/lib/schemas.ts` (`AddManualShoppingItemSchema`, extended `UpdateShoppingItemSchema` with `packages_count` 1..20), and `src/lib/plan-recalculate.ts` (added `syncMealPlanTotals()`, strictly preserved `is_manual = true` rows across Smart Swap and `Powtórz jutro`, prevented `shopping_items_plan_deal_unique` collisions).
+- Added authenticated RLS `POST /api/shopping-items/manual`, extended `PATCH /api/shopping-items/[id]` for manual `packages_count`, and added `DELETE /api/shopping-items/[id]` strictly for owned `is_manual = true` rows (all syncing `meal_plans` totals).
+- Updated `src/app/(app)/shopping/page.tsx` to load active flyer deals (`Europe/Warsaw`), added PL/UA `shopping.quickAdd` copy, and upgraded `src/components/shopping/shopping-shell.tsx` with the collapsible **"Promocyjne owoce i dodatki z gazetki" / "Акційні фрукти та додатки з газетки"** card (`Owoce i warzywa` | `Wszystkie promocje` + search) and manual item controls (`Dodatek / Przekąska` badge, `- / +` stepper, `×` remove).
 
 ---
 
