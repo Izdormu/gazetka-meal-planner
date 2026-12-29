@@ -145,6 +145,8 @@ export const plDictionary: Dictionary = {
         "W wybranej gazetce jest zbyt mało produktów (mniej niż 5), aby ułożyć pełny jadłospis. Włącz opcję „Gazetka + podstawowe produkty” lub przełącz sklep na „Mix (Biedronka + Lidl)”.",
       timeout:
         "Generowanie planu przekroczyło limit czasu serwera (504). Spróbuj ponownie — przy małej gazetce pomóż modelowi, włączając podstawowe produkty lub wybierając mniej dni.",
+      rateLimited:
+        "Osiągnięto dzienny limit generowania planów (5 planów na 24h). Spróbuj ponownie jutro.",
       aiUnconfigured:
         "Brak konfiguracji GEMINI_API_KEY po stronie serwera. Skontaktuj się z administratorem.",
       aiFailed:
@@ -172,6 +174,17 @@ export const plDictionary: Dictionary = {
       "W tej gazetce jest mało produktów — menu może się częściej powtarzać. Spróbuj trybu Mix lub włącz podstawowe produkty.",
     showStepsCta: "Pokaż przepis",
     hideStepsCta: "Ukryj przepis",
+    swapMealCta: "Zamień danie",
+    swappingMealCta: "Zamieniam...",
+    cookTwoDaysCta: "Gotuj na 2 dni",
+    cookingTwoDaysCta: "Kopiuję...",
+    swappedSuccess: "Danie zostało zamienione, a koszyk i paragon przeliczone.",
+    cookTwoDaysSuccessPrefix: "Skopiowano danie na",
+    cookTwoDaysSuccessSuffix: "i przeliczono koszyk.",
+    swapFailed: "Nie udało się zamienić dania. Spróbuj ponownie za chwilę.",
+    swapTimeout:
+      "Zamiana dania przekroczyła limit czasu serwera (504). Spróbuj ponownie.",
+    cookTwoDaysFailed: "Nie udało się skopiować dania na kolejny dzień.",
     disclaimer:
       "Ceny, gramatury opakowań, oszczędności i makroskładniki są wartościami szacunkowymi wyliczonymi z aktualnych gazetek promocyjnych.",
     macroLabels: {
@@ -213,6 +226,14 @@ export const plDictionary: Dictionary = {
     subtitle: "Lista w całych opakowaniach, pogrupowana według alejek w sklepie.",
     estimatedReceiptLabel: "Szacowany paragon",
     estimatedSavingsLabel: "Oszczędność z gazetek",
+    checkoutTotalLabel: "Do zapłaty na kasie (est.)",
+    alreadyAtHomeTotalLabel: "Masz już w domu",
+    planSavingsLabel: "Oszczędzasz z gazetką",
+    switcherLabel: "Lista dla planu",
+    boughtProgressLabel: "W koszyku",
+    usedInMealsLabel: "Używane w:",
+    packagesUnit: "opak.",
+    perPackageLabel: "za opak.",
     currency: "zł",
     wholePackagesNote:
       "Wszystkie ilości liczymy w pełnych opakowaniach z gazetki (np. 1× 500 g).",
@@ -222,6 +243,13 @@ export const plDictionary: Dictionary = {
     emptyDescription:
       "Gdy wygenerujesz jadłospis w zakładce Plan, tutaj pojawią się produkty promocyjne w całych opakowaniach z podziałem na alejki.",
     goToPlanCta: "Przejdź do Planu",
+    loginRequiredTitle: "Zaloguj się, aby zobaczyć koszyk",
+    loginRequiredDescription:
+      "Twoja lista zakupów w pełnych opakowaniach jest powiązana z zapisanymi planami posiłków.",
+    loginCta: "Zaloguj się",
+    updateFailed: "Nie udało się zapisać zmiany w koszyku. Spróbuj ponownie.",
+    disclaimer:
+      "Kwoty są szacunkowe na podstawie aktualnych gazetek oraz cen bazowych produktów poza gazetką.",
     sampleAislesTitle: "Układ alejek w koszyku",
     aisles: {
       produce: "Warzywa i owoce",

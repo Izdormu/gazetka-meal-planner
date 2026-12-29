@@ -51,6 +51,26 @@ export function PlanShell({
     setShowWizard(false);
   }
 
+  function handlePlanUpdated(
+    updatedBundle: SavedPlanBundle,
+    newDeals?: DealSummary[]
+  ) {
+    if (newDeals && newDeals.length > 0) {
+      setDealsById((prev) => {
+        const next = { ...prev };
+        for (const deal of newDeals) {
+          next[deal.id] = deal;
+        }
+        return next;
+      });
+    }
+    setPlans((prev) =>
+      prev.map((entry) =>
+        entry.plan.id === updatedBundle.plan.id ? updatedBundle : entry
+      )
+    );
+  }
+
   if (showWizard || plans.length === 0) {
     return (
       <PlanGeneratorWizard
@@ -70,6 +90,7 @@ export function PlanShell({
       selectedPlanId={selectedPlanId}
       dealsById={dealsById}
       onSelectPlan={setSelectedPlanId}
+      onPlanUpdated={handlePlanUpdated}
       onStartNewPlan={() => setShowWizard(true)}
     />
   );

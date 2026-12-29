@@ -13,11 +13,12 @@
 | **#7** | `3b62d97` | Sprint 3.5b — Whole PDF (up to 40 MB via Supabase Storage) & PDF URL import via Gemini Files API, date presets & mobile cards | Done |
 | **#8** | `e0804f1` | Sprint 3.6 — Private `ai_usage_logs` (`006_ai_usage_logs.sql`), non-blocking token logger, Free-Tier quota tracker & `/admin/usage` | Done |
 | **#9a** | `ce14611` | Pre-Sprint 4 Fix — `thinkingBudget: 0` (504 timeout fix), AirFryer prompt refinement, optional store staples (`007_shopping_items_staples.sql`) & low-deals guard | Done |
-| **#9a-fix** | *(pending)* | Gemini Resilience — Keep `gemini-3.5-flash` primary (20s timeout) with automatic fallback chain (`gemini-3-flash-preview` → `gemini-3.1-flash-lite`) | Done |
+| **#9a-fix** | `38e893e` | Gemini Resilience — Keep `gemini-3.5-flash` primary (20s timeout) with automatic fallback chain (`gemini-3-flash-preview` → `gemini-3.1-flash-lite`) | Done |
+| **#9b** | *(pending)* | Sprint 4 — Interactive `/shopping` cart (live totals & toggles), Smart Swap (`POST /api/swap-meal`), Cook for 2 Days & per-user 24h rate limit | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#9a-fix)
+## Summary of Latest Steps (#5–#9b)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -47,15 +48,23 @@
 - Updated `POST /api/generate-plan` with `thinkingConfig: { thinkingBudget: 0 }`, refined `airfryer_15m` prompt (thin-sliced/diced cuts + quick cold breakfasts), optional `include_staples` mode, low-deals guard (`< 5` deals & `!include_staples` → `400`), and soft warning (`5–15` deals → `lowDealsWarning: true`).
 - Updated `plan-generator-wizard.tsx` (Step 1 toggle, Step 4 summary badge, explicit HTTP 504/timeout message), `plan-viewer.tsx` (warning banner + **`Poza gazetką (est.)`** badge), `src/app/(app)/plan/page.tsx` (`deal_id` null guard), `schemas.ts`, `meal-plan-calculator.ts`, `database.ts`, and Polish i18n.
 
-### Крок #9a-fix — Gemini Timeout & Automatic Fallback Chain
+### Крок #9a-fix (`38e893e`) — Gemini Timeout & Automatic Fallback Chain
 - Added `DEFAULT_FALLBACK_GEMINI_MODELS`, `getGeminiModelChain()`, and `generateContentWithFallback()` in `src/lib/ai/gemini.ts` keeping `gemini-3.5-flash` primary with per-attempt `AbortSignal` timeouts (`20s → 20s → 15s`, total ≤ 55s inside Vercel's 60s limit).
 - Wired `generateContentWithFallback()` with `thinkingConfig: { thinkingBudget: 0 }` into `POST /api/generate-plan` and both PDF/image paths of `POST /api/parse-flyer`, logging the actual succeeded `model` to `ai_usage_logs`.
 - Optional override env vars: `GEMINI_MODEL` (primary) and `GEMINI_FALLBACK_MODELS` (comma-separated fallbacks).
 
+### Крок #9b — Sprint 4: Interactive Shopping Cart, Smart Swap, Cook for 2 Days & Rate Limiting
+- Added shared `loadUserPlansAndDeals()` (`src/lib/plans/load-user-plans.ts`), `recalculateAndSyncShoppingItems()` (`src/lib/plan-recalculate.ts`, preserves existing `is_bought` / `already_at_home` flags), shared `MODE_INSTRUCTIONS` (`src/lib/modes.ts`), and Sprint 4 Zod schemas (`src/lib/schemas.ts`).
+- Converted `/shopping` (`src/app/(app)/shopping/page.tsx` + `src/components/shopping/shopping-shell.tsx`) into a live interactive shopping cart with plan switcher, aisle grouping, whole packages, meal usage chips, `Poza gazetką (est.)` staple badges, live 3-metric summary (*Do zapłaty na kasie (est.)*, *Masz już w domu*, *Oszczędzasz z gazetką*), and optimistic toggles backed by `PATCH /api/shopping-items/[id]`.
+- Added `POST /api/swap-meal` (`maxDuration = 60`, `generateContentWithFallback()` + `thinkingBudget: 0`, Zero Waste reuse of opened packages, strict grounding, `logAiUsage('swap_meal')`, flag-preserving cart recalculation) and `POST /api/meals/cook-two-days` (duplicates meal to next day's same `meal_type` slot + flag-preserving cart recalculation), wired to **`Zamień danie`** and **`Gotuj na 2 dni`** buttons on `plan-viewer.tsx`.
+- Added per-user 24h rate limit (max 5 generated plans / 24h, HTTP `429`, bypassed for confirmed `ADMIN_EMAIL`) to `POST /api/generate-plan`.
+- Added Polish copy in `src/lib/i18n/types.ts` and `src/lib/i18n/pl.ts`. No new SQL migration needed (`001`–`007` already support everything).
+
 ---
 
 ## Manual Setup & Next Checks
-1. Test **`airfryer_15m`** on the current 12-deal Biedronka flyer in both modes (*Tylko z gazetki* and *Gazetka + podstawowe produkty*) — if `gemini-3.5-flash` stalls/429s/503s, it will automatically fall back to `gemini-3-flash-preview` → `gemini-3.1-flash-lite` within 60s. Check `/admin/usage` to see which model handled the request.
-2. Add **`CRON_SECRET`** (random string) in **Vercel Project Settings → Environment Variables** (`Production`) for `GET /api/cron/cleanup-flyers`.
-3. Optionally set **`GEMINI_FREE_DAILY_REQUEST_LIMIT`** and **`GEMINI_FREE_DAILY_TOKEN_LIMIT`** in Vercel to match your Google AI Studio free-tier dashboard limits.
-4. **Next sprint candidate (Крок #9b / Sprint 4):** Live `shopping_items` checklist on `/shopping` (supporting both flyer deals and `staple_id` estimated items), Smart Swap, and per-user daily rate limiting on `/api/generate-plan`.
+1. Verify `/shopping`: open from `/plan` (**Przejdź do Koszyka**), toggle **W koszyku** and **Mam już w domu**, verify live checkout total updates immediately and persists after page refresh.
+2. Verify **Zamień danie** on `/plan`: confirm meal changes, totals recalculate, existing `/shopping` flags remain intact, and `swap_meal` appears in `/admin/usage`.
+3. Verify **Gotuj na 2 dni** on Day 1/2 meal: confirm next day's matching slot is updated and `/shopping` quantities recalculate.
+4. Add **`CRON_SECRET`** (random string) in **Vercel Project Settings → Environment Variables** (`Production`) for `GET /api/cron/cleanup-flyers`.
+5. **Next sprint candidate (Крок #10 / Sprint 5):** Ukrainian (`UA`) i18n switcher, Google OAuth setup in Supabase, and PDF flyer OCR/polish refinements.

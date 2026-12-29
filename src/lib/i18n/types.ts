@@ -84,6 +84,7 @@ export interface Dictionary {
       noMatchingDeals: string;
       tooFewDeals: string;
       timeout: string;
+      rateLimited: string;
       aiUnconfigured: string;
       aiFailed: string;
       invalidAiOutput: string;
@@ -106,6 +107,16 @@ export interface Dictionary {
     lowDealsWarning: string;
     showStepsCta: string;
     hideStepsCta: string;
+    swapMealCta: string;
+    swappingMealCta: string;
+    cookTwoDaysCta: string;
+    cookingTwoDaysCta: string;
+    swappedSuccess: string;
+    cookTwoDaysSuccessPrefix: string;
+    cookTwoDaysSuccessSuffix: string;
+    swapFailed: string;
+    swapTimeout: string;
+    cookTwoDaysFailed: string;
     disclaimer: string;
     macroLabels: {
       kcal: string;
@@ -140,6 +151,14 @@ export interface Dictionary {
     subtitle: string;
     estimatedReceiptLabel: string;
     estimatedSavingsLabel: string;
+    checkoutTotalLabel: string;
+    alreadyAtHomeTotalLabel: string;
+    planSavingsLabel: string;
+    switcherLabel: string;
+    boughtProgressLabel: string;
+    usedInMealsLabel: string;
+    packagesUnit: string;
+    perPackageLabel: string;
     currency: string;
     wholePackagesNote: string;
     alreadyAtHomeLabel: string;
@@ -147,6 +166,11 @@ export interface Dictionary {
     emptyTitle: string;
     emptyDescription: string;
     goToPlanCta: string;
+    loginRequiredTitle: string;
+    loginRequiredDescription: string;
+    loginCta: string;
+    updateFailed: string;
+    disclaimer: string;
     sampleAislesTitle: string;
     aisles: {
       produce: string;

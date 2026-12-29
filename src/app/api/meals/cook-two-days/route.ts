@@ -1,0 +1,203 @@
+import { NextResponse } from "next/server";
+import { getDictionary } from "@/lib/i18n";
+import { recalculateAndSyncShoppingItems } from "@/lib/plan-recalculate";
+import { CookTwoDaysRequestSchema } from "@/lib/schemas";
+import { STORE_STAPLES_BY_ID } from "@/lib/store-staples";
+import { createClient } from "@/lib/supabase/server";
+import type { DealRow } from "@/types/database";
+
+const dict = getDictionary("pl");
+
+export async function POST(request: Request) {
+  const supabase = await createClient();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: dict.planView.cookTwoDaysFailed },
+      { status: 503 }
+    );
+  }
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return NextResponse.json(
+      { error: dict.generator.errors.unauthorized },
+      { status: 401 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: dict.generator.errors.invalidRequest },
+      { status: 400 }
+    );
+  }
+
+  const parsed = CookTwoDaysRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: dict.generator.errors.invalidRequest,
+        issues: parsed.error.flatten(),
+      },
+      { status: 400 }
+    );
+  }
+
+  const { plan_id, meal_id } = parsed.data;
+
+  // Authenticated SSR client enforces plan ownership via RLS.
+  const { data: plan, error: planError } = await supabase
+    .from("meal_plans")
+    .select("*")
+    .eq("id", plan_id)
+    .maybeSingle();
+
+  if (planError || !plan) {
+    return NextResponse.json(
+      { error: dict.planView.cookTwoDaysFailed },
+      { status: 404 }
+    );
+  }
+
+  const { data: planMeals, error: mealsError } = await supabase
+    .from("meals")
+    .select("*")
+    .eq("plan_id", plan_id);
+
+  if (mealsError || !planMeals || planMeals.length === 0) {
+    return NextResponse.json(
+      { error: dict.planView.cookTwoDaysFailed },
+      { status: 404 }
+    );
+  }
+
+  const sourceMeal = planMeals.find((m) => m.id === meal_id);
+  if (!sourceMeal) {
+    return NextResponse.json(
+      { error: dict.planView.cookTwoDaysFailed },
+      { status: 404 }
+    );
+  }
+
+  if (sourceMeal.day_number >= plan.days_count) {
+    return NextResponse.json(
+      { error: dict.generator.errors.invalidRequest },
+      { status: 400 }
+    );
+  }
+
+  const nextDay = sourceMeal.day_number + 1;
+  const existingNextSlot = planMeals.find(
+    (m) => m.day_number === nextDay && m.meal_type === sourceMeal.meal_type
+  );
+
+  let updatedNextMeal;
+  if (existingNextSlot) {
+    const { data, error } = await supabase
+      .from("meals")
+      .update({
+        title: sourceMeal.title,
+        prep_time_min: sourceMeal.prep_time_min,
+        recipe_steps: sourceMeal.recipe_steps,
+        ingredients_used: sourceMeal.ingredients_used,
+        macros: sourceMeal.macros,
+      })
+      .eq("id", existingNextSlot.id)
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      console.error("[cook-two-days] Failed to update next day meal:", error);
+      return NextResponse.json(
+        { error: dict.planView.cookTwoDaysFailed },
+        { status: 500 }
+      );
+    }
+    updatedNextMeal = data;
+  } else {
+    const { data, error } = await supabase
+      .from("meals")
+      .insert({
+        plan_id: plan.id,
+        day_number: nextDay,
+        meal_type: sourceMeal.meal_type,
+        title: sourceMeal.title,
+        prep_time_min: sourceMeal.prep_time_min,
+        recipe_steps: sourceMeal.recipe_steps,
+        ingredients_used: sourceMeal.ingredients_used,
+        macros: sourceMeal.macros,
+      })
+      .select("*")
+      .single();
+
+    if (error || !data) {
+      console.error("[cook-two-days] Failed to insert next day meal:", error);
+      return NextResponse.json(
+        { error: dict.planView.cookTwoDaysFailed },
+        { status: 500 }
+      );
+    }
+    updatedNextMeal = data;
+  }
+
+  const nextMeals = existingNextSlot
+    ? planMeals.map((m) => (m.id === updatedNextMeal.id ? updatedNextMeal : m))
+    : [...planMeals, updatedNextMeal];
+
+  const referencedDealIds = new Set<string>();
+  for (const meal of nextMeals) {
+    for (const ing of meal.ingredients_used) {
+      if (ing.deal_id) {
+        referencedDealIds.add(ing.deal_id);
+      }
+    }
+  }
+
+  const dealsById = new Map<string, DealRow>();
+  if (referencedDealIds.size > 0) {
+    const { data: dealRows, error: dealsError } = await supabase
+      .from("deals")
+      .select("*")
+      .in("id", Array.from(referencedDealIds));
+
+    if (dealsError) {
+      console.error("[cook-two-days] Failed to load deals:", dealsError);
+      return NextResponse.json(
+        { error: dict.planView.cookTwoDaysFailed },
+        { status: 500 }
+      );
+    }
+
+    for (const deal of dealRows ?? []) {
+      dealsById.set(deal.id, deal);
+    }
+  }
+
+  const recalc = await recalculateAndSyncShoppingItems({
+    supabase,
+    planId: plan.id,
+    meals: nextMeals,
+    dealsById,
+    staplesById: STORE_STAPLES_BY_ID,
+  });
+
+  if (!recalc.ok) {
+    return NextResponse.json(
+      { error: dict.planView.cookTwoDaysFailed },
+      { status: recalc.status }
+    );
+  }
+
+  return NextResponse.json({
+    plan: recalc.plan,
+    meals: nextMeals,
+    shoppingItems: recalc.shoppingItems,
+    targetDay: nextDay,
+  });
+}

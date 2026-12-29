@@ -3,14 +3,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowRight,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  CopyPlus,
   Info,
+  Loader2,
   Package,
   Plus,
   ReceiptText,
+  RefreshCw,
   ShoppingBasket,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +30,11 @@ import { getDictionary } from "@/lib/i18n";
 import { normalizePlanMode } from "@/lib/modes";
 import { getStoreStapleById } from "@/lib/store-staples";
 import { cn } from "@/lib/utils";
+import type {
+  MealPlanRow,
+  MealRow,
+  ShoppingItemRow,
+} from "@/types/database";
 import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
 
 const dict = getDictionary("pl");
@@ -46,6 +56,10 @@ interface PlanViewerProps {
   selectedPlanId: string;
   dealsById: Record<string, DealSummary>;
   onSelectPlan: (planId: string) => void;
+  onPlanUpdated: (
+    updatedBundle: SavedPlanBundle,
+    newDeals?: DealSummary[]
+  ) => void;
   onStartNewPlan: () => void;
 }
 
@@ -54,6 +68,7 @@ export function PlanViewer({
   selectedPlanId,
   dealsById,
   onSelectPlan,
+  onPlanUpdated,
   onStartNewPlan,
 }: PlanViewerProps) {
   const activeBundle =
@@ -63,6 +78,12 @@ export function PlanViewer({
   const [expandedMealIds, setExpandedMealIds] = useState<Record<string, boolean>>(
     {}
   );
+  const [swappingMealId, setSwappingMealId] = useState<string | null>(null);
+  const [copyingMealId, setCopyingMealId] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   if (!activeBundle) {
     return null;
@@ -87,6 +108,141 @@ export function PlanViewer({
 
   function toggleMealSteps(mealId: string) {
     setExpandedMealIds((prev) => ({ ...prev, [mealId]: !prev[mealId] }));
+  }
+
+  async function handleSwapMeal(meal: MealRow) {
+    setActionFeedback(null);
+    setSwappingMealId(meal.id);
+
+    try {
+      const response = await fetch("/api/swap-meal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan_id: plan.id,
+          meal_id: meal.id,
+        }),
+      });
+
+      const contentType = response.headers.get("content-type") ?? "";
+      const isJson = contentType.includes("application/json");
+      const payload = isJson
+        ? ((await response.json().catch(() => null)) as {
+            plan?: MealPlanRow;
+            meal?: MealRow;
+            shoppingItems?: ShoppingItemRow[];
+            deals?: DealSummary[];
+            error?: string;
+          } | null)
+        : null;
+
+      if (response.status === 504 || response.status === 408) {
+        setActionFeedback({
+          type: "error",
+          message: dict.planView.swapTimeout,
+        });
+        return;
+      }
+
+      if (
+        !response.ok ||
+        !payload?.plan ||
+        !payload.meal ||
+        !payload.shoppingItems
+      ) {
+        setActionFeedback({
+          type: "error",
+          message:
+            !response.ok && !payload?.error && response.status >= 500 && !isJson
+              ? dict.planView.swapTimeout
+              : payload?.error || dict.planView.swapFailed,
+        });
+        return;
+      }
+
+      const nextMeals = activeBundle.meals.map((m) =>
+        m.id === payload.meal!.id ? payload.meal! : m
+      );
+
+      onPlanUpdated(
+        {
+          ...activeBundle,
+          plan: payload.plan,
+          meals: nextMeals,
+          shoppingItems: payload.shoppingItems,
+        },
+        payload.deals
+      );
+
+      setActionFeedback({
+        type: "success",
+        message: dict.planView.swappedSuccess,
+      });
+    } catch {
+      setActionFeedback({
+        type: "error",
+        message: dict.planView.swapFailed,
+      });
+    } finally {
+      setSwappingMealId(null);
+    }
+  }
+
+  async function handleCookTwoDays(meal: MealRow) {
+    setActionFeedback(null);
+    setCopyingMealId(meal.id);
+
+    try {
+      const response = await fetch("/api/meals/cook-two-days", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan_id: plan.id,
+          meal_id: meal.id,
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        plan?: MealPlanRow;
+        meals?: MealRow[];
+        shoppingItems?: ShoppingItemRow[];
+        targetDay?: number;
+        error?: string;
+      } | null;
+
+      if (
+        !response.ok ||
+        !payload?.plan ||
+        !payload.meals ||
+        !payload.shoppingItems
+      ) {
+        setActionFeedback({
+          type: "error",
+          message: payload?.error || dict.planView.cookTwoDaysFailed,
+        });
+        return;
+      }
+
+      onPlanUpdated({
+        ...activeBundle,
+        plan: payload.plan,
+        meals: payload.meals,
+        shoppingItems: payload.shoppingItems,
+      });
+
+      const targetDay = payload.targetDay ?? meal.day_number + 1;
+      setActionFeedback({
+        type: "success",
+        message: `${dict.planView.cookTwoDaysSuccessPrefix} ${dict.planView.dayPrefix} ${targetDay} ${dict.planView.cookTwoDaysSuccessSuffix}`,
+      });
+    } catch {
+      setActionFeedback({
+        type: "error",
+        message: dict.planView.cookTwoDaysFailed,
+      });
+    } finally {
+      setCopyingMealId(null);
+    }
   }
 
   return (
@@ -134,6 +290,7 @@ export function PlanViewer({
                   onClick={() => {
                     onSelectPlan(entry.plan.id);
                     setSelectedDay(1);
+                    setActionFeedback(null);
                   }}
                   className={cn(
                     "shrink-0 rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer",
@@ -192,10 +349,30 @@ export function PlanViewer({
         </div>
       )}
 
+      {/* Inline swap / cook-two-days feedback */}
+      {actionFeedback && (
+        <div
+          role={actionFeedback.type === "error" ? "alert" : "status"}
+          className={cn(
+            "flex items-start gap-2.5 rounded-2xl border px-3.5 py-3 text-xs leading-relaxed",
+            actionFeedback.type === "error"
+              ? "border-destructive/30 bg-destructive/10 text-destructive"
+              : "border-primary/25 bg-accent/60 text-foreground"
+          )}
+        >
+          {actionFeedback.type === "error" ? (
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          ) : (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          )}
+          <span>{actionFeedback.message}</span>
+        </div>
+      )}
+
       {/* Go to shopping link */}
       <Link
         id="plan-go-to-shopping-link"
-        href="/shopping"
+        href={`/shopping?plan=${plan.id}`}
         className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-[#155738]"
       >
         <ShoppingBasket className="h-4 w-4" />
@@ -240,6 +417,10 @@ export function PlanViewer({
         ) : (
           dayMeals.map((meal) => {
             const isExpanded = Boolean(expandedMealIds[meal.id]);
+            const isSwapping = swappingMealId === meal.id;
+            const isCopying = copyingMealId === meal.id;
+            const anyBusy = swappingMealId !== null || copyingMealId !== null;
+            const canCookTwoDays = meal.day_number < plan.days_count;
 
             return (
               <Card key={meal.id}>
@@ -300,7 +481,7 @@ export function PlanViewer({
                     </div>
                   </div>
 
-                  {/* Linked deals + pantry staples */}
+                  {/* Linked deals + store staples + pantry staples */}
                   <div className="space-y-1.5">
                     <p className="text-xs font-semibold text-foreground">
                       {dict.planView.ingredientsTitle}
@@ -383,6 +564,58 @@ export function PlanViewer({
                         );
                       })}
                     </ul>
+                  </div>
+
+                  {/* Smart Swap & Cook for 2 Days actions */}
+                  <div
+                    className={cn(
+                      "grid gap-2",
+                      canCookTwoDays ? "grid-cols-2" : "grid-cols-1"
+                    )}
+                  >
+                    <Button
+                      id={`meal-swap-${meal.id}`}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={anyBusy}
+                      onClick={() => handleSwapMeal(meal)}
+                      className="h-9 text-xs"
+                    >
+                      {isSwapping ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {isSwapping
+                          ? dict.planView.swappingMealCta
+                          : dict.planView.swapMealCta}
+                      </span>
+                    </Button>
+
+                    {canCookTwoDays && (
+                      <Button
+                        id={`meal-cook-two-days-${meal.id}`}
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={anyBusy}
+                        onClick={() => handleCookTwoDays(meal)}
+                        className="h-9 text-xs"
+                      >
+                        {isCopying ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <CopyPlus className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {isCopying
+                            ? dict.planView.cookingTwoDaysCta
+                            : dict.planView.cookTwoDaysCta}
+                        </span>
+                      </Button>
+                    )}
                   </div>
 
                   {/* Recipe steps toggle */}
