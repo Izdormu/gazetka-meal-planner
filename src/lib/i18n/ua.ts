@@ -510,15 +510,15 @@ export const uaDictionary: Dictionary = {
       tasks: {
         parse_flyer: {
           title: "Парсинг PDF / газеток",
-          description: "Окремий пул Vision/PDF (60 RPD).",
+          description: "Окремий пул моделей Vision/PDF.",
         },
         generate_plan: {
           title: "Генерація меню",
-          description: "Окремий пул планів харчування (540 RPD).",
+          description: "Окремий пул моделей планів харчування.",
         },
         swap_meal: {
           title: "Smart Swap",
-          description: "Швидкий пул замін + резерв Gemma (520 + 14 400 RPD).",
+          description: "Швидкий пул замін + резерв Gemma.",
         },
       },
       badges: {
@@ -539,6 +539,14 @@ export const uaDictionary: Dictionary = {
       rpdSuffix: "RPD",
       poolTotalLabel: "Пул завдання",
       customModelLabel: "Примусова модель (поза каскадом)",
+      editLimitAria: "Змінити денний ліміт RPD",
+      saveLimitCta: "Зберегти ліміт",
+      cancelEditCta: "Скасувати",
+      resetLimitCta: "Скинути до типового",
+      customLimitBadge: "Змінено",
+      invalidLimitError: "Введіть ціле число від 1 до 1 000 000.",
+      limitSavedNotice: "Ліміт RPD збережено.",
+      limitSaveFailed: "Не вдалося зберегти ліміт RPD.",
     },
   },
 };

@@ -516,15 +516,15 @@ export const plDictionary: Dictionary = {
       tasks: {
         parse_flyer: {
           title: "Parsowanie PDF / gazetek",
-          description: "Dedykowana pula Vision/PDF (60 RPD).",
+          description: "Dedykowana pula modeli Vision/PDF.",
         },
         generate_plan: {
           title: "Generowanie menu",
-          description: "Dedykowana pula planów posiłków (540 RPD).",
+          description: "Dedykowana pula modeli planów posiłków.",
         },
         swap_meal: {
           title: "Smart Swap",
-          description: "Szybka pula zamian + rezerwa Gemma (520 + 14 400 RPD).",
+          description: "Szybka pula zamian + rezerwa Gemma.",
         },
       },
       badges: {
@@ -545,6 +545,14 @@ export const plDictionary: Dictionary = {
       rpdSuffix: "RPD",
       poolTotalLabel: "Pula zadania",
       customModelLabel: "Wymuszony model (spoza kaskady)",
+      editLimitAria: "Edytuj dzienny limit RPD",
+      saveLimitCta: "Zapisz limit",
+      cancelEditCta: "Anuluj",
+      resetLimitCta: "Przywróć domyślny",
+      customLimitBadge: "Edyt.",
+      invalidLimitError: "Podaj liczbę całkowitą od 1 do 1 000 000.",
+      limitSavedNotice: "Zapisano limit RPD.",
+      limitSaveFailed: "Nie udało się zapisać limitu RPD.",
     },
   },
 };

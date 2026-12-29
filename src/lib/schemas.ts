@@ -205,6 +205,16 @@ export const UpdateAiTaskSettingSchema = z.object({
     .nullable(),
 });
 
+export const UpdateAiModelLimitSchema = z.object({
+  model: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[a-zA-Z0-9._-]+$/, "Invalid model ID"),
+  daily_rpd_limit: z.number().int().min(1).max(1_000_000).nullable(),
+});
+
 export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;
 export type ParsedDeal = z.infer<typeof ParsedDealSchema>;
 export type ParsedFlyerResponse = z.infer<typeof ParsedFlyerResponseSchema>;
@@ -222,3 +232,4 @@ export type AiTaskInput = z.infer<typeof AiTaskSchema>;
 export type UpdateAiTaskSettingInput = z.infer<
   typeof UpdateAiTaskSettingSchema
 >;
+export type UpdateAiModelLimitInput = z.infer<typeof UpdateAiModelLimitSchema>;

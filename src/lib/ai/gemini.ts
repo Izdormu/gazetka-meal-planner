@@ -79,29 +79,71 @@ export async function fetchPacificDayModelCounts(
   return counts;
 }
 
+/**
+ * Loads admin-edited daily RPD limits from public.ai_model_limits.
+ */
+export async function fetchCustomModelLimits(
+  admin: SupabaseClient<Database>
+): Promise<Record<string, number>> {
+  const { data, error } = await admin
+    .from("ai_model_limits")
+    .select("model, daily_rpd_limit");
+
+  if (error) {
+    throw new Error(`Failed to query ai_model_limits: ${error.message}`);
+  }
+
+  const limits: Record<string, number> = {};
+  for (const row of data ?? []) {
+    const model = row.model?.trim();
+    if (!model) continue;
+    if (
+      typeof row.daily_rpd_limit === "number" &&
+      Number.isFinite(row.daily_rpd_limit) &&
+      row.daily_rpd_limit >= 1
+    ) {
+      limits[model] = Math.floor(row.daily_rpd_limit);
+    }
+  }
+  return limits;
+}
+
 type TaskRuntimeState = {
   overrideModel: string | null;
   todayCounts: Record<string, number>;
+  modelLimits: Record<string, number>;
 };
 
 /**
- * Reads per-task manual override and current PT-day RPD counts.
- * Never throws so DB/config hiccups cannot block AI generation.
+ * Reads per-task manual override, current PT-day RPD counts, and custom
+ * per-model RPD limits. Never throws so DB/config hiccups cannot block AI generation.
  */
 async function readTaskRuntimeState(task: AiTask): Promise<TaskRuntimeState> {
   try {
     const admin = createAdminClient();
     if (!admin) {
-      return { overrideModel: null, todayCounts: {} };
+      return {
+        overrideModel: null,
+        todayCounts: {},
+        modelLimits: { ...MODEL_DAILY_RPD_LIMITS },
+      };
     }
 
-    const [settingResult, todayCounts] = await Promise.all([
+    const [settingResult, todayCounts, customLimits] = await Promise.all([
       admin
         .from("ai_task_settings")
         .select("override_model")
         .eq("task", task)
         .maybeSingle(),
       fetchPacificDayModelCounts(admin),
+      fetchCustomModelLimits(admin).catch((err) => {
+        const reason = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[gemini] [${task}] Failed to read ai_model_limits, using defaults:`,
+          reason
+        );
+        return {} as Record<string, number>;
+      }),
     ]);
 
     if (settingResult.error) {
@@ -117,25 +159,34 @@ async function readTaskRuntimeState(task: AiTask): Promise<TaskRuntimeState> {
         ? rawOverride.trim()
         : null;
 
-    return { overrideModel, todayCounts };
+    return {
+      overrideModel,
+      todayCounts,
+      modelLimits: { ...MODEL_DAILY_RPD_LIMITS, ...customLimits },
+    };
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.warn(
       `[gemini] [${task}] Unable to read task runtime state, proceeding with default cascade:`,
       reason
     );
-    return { overrideModel: null, todayCounts: {} };
+    return {
+      overrideModel: null,
+      todayCounts: {},
+      modelLimits: { ...MODEL_DAILY_RPD_LIMITS },
+    };
   }
 }
 
 function buildModelsToTry(
   task: AiTask,
   overrideModel: string | null,
-  todayCounts: Record<string, number>
+  todayCounts: Record<string, number>,
+  modelLimits: Record<string, number>
 ): string[] {
   const cascade = [...TASK_MODEL_CASCADES[task]];
   const nonExhaustedCascade = cascade.filter((model) => {
-    const limit = MODEL_DAILY_RPD_LIMITS[model];
+    const limit = modelLimits[model];
     if (limit === undefined) return true;
     return (todayCounts[model] ?? 0) < limit;
   });
@@ -196,8 +247,14 @@ export async function generateContentWithFallback(
   ai: GoogleGenAI,
   params: FallbackGenerateOptions
 ): Promise<{ response: GenerateContentResponse; model: string }> {
-  const { overrideModel, todayCounts } = await readTaskRuntimeState(params.task);
-  const modelsToTry = buildModelsToTry(params.task, overrideModel, todayCounts);
+  const { overrideModel, todayCounts, modelLimits } =
+    await readTaskRuntimeState(params.task);
+  const modelsToTry = buildModelsToTry(
+    params.task,
+    overrideModel,
+    todayCounts,
+    modelLimits
+  );
 
   const totalBudgetMs = params.totalBudgetMs ?? 52_000;
   const deadline = Date.now() + totalBudgetMs;

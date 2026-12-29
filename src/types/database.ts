@@ -147,6 +147,12 @@ export type AiTaskSettingRow = {
   updated_at: string;
 };
 
+export type AiModelLimitRow = {
+  model: string;
+  daily_rpd_limit: number;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -375,6 +381,20 @@ export type Database = {
         Update: {
           task?: AiTaskType;
           override_model?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      ai_model_limits: {
+        Row: AiModelLimitRow;
+        Insert: {
+          model: string;
+          daily_rpd_limit: number;
+          updated_at?: string;
+        };
+        Update: {
+          model?: string;
+          daily_rpd_limit?: number;
           updated_at?: string;
         };
         Relationships: [];

@@ -6,15 +6,19 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Check,
   CheckCircle2,
   Cpu,
   FileText,
   Info,
+  Pencil,
   RefreshCw,
+  RotateCcw,
   Shuffle,
   Sparkles,
   Users,
   Utensils,
+  X,
 } from "lucide-react";
 import { AdminNavTabs } from "@/components/admin/admin-nav-tabs";
 import { useLocale } from "@/components/i18n/locale-provider";
@@ -189,17 +193,71 @@ function CascadeModelRow({
   intlLocale,
   dict,
   highlighted = false,
+  isSavingLimit,
+  limitSaved,
+  limitError,
+  onSaveLimit,
 }: {
   item: CascadeModelSnapshot;
   intlLocale: string;
   dict: Dictionary;
   highlighted?: boolean;
+  isSavingLimit: boolean;
+  limitSaved: boolean;
+  limitError: string | null;
+  onSaveLimit: (model: string, dailyRpdLimit: number | null) => Promise<boolean>;
 }) {
   const c = dict.adminUsage.cascades;
+  const [isEditing, setIsEditing] = useState(false);
+  const [limitInput, setLimitInput] = useState(
+    item.limit > 0 ? String(item.limit) : ""
+  );
+  const [localError, setLocalError] = useState<string | null>(null);
+
   const limitDisplay =
     item.limit > 0
       ? `${formatNumber(item.used, intlLocale)} / ${formatNumber(item.limit, intlLocale)} ${c.rpdSuffix}`
       : `${formatNumber(item.used, intlLocale)} ${c.rpdSuffix}`;
+
+  function openEditor() {
+    setLimitInput(item.limit > 0 ? String(item.limit) : "");
+    setLocalError(null);
+    setIsEditing(true);
+  }
+
+  function closeEditor() {
+    setIsEditing(false);
+    setLocalError(null);
+  }
+
+  async function handleSubmit() {
+    const trimmed = limitInput.trim();
+    const parsed = Number(trimmed);
+    if (
+      !trimmed ||
+      !Number.isInteger(parsed) ||
+      parsed < 1 ||
+      parsed > 1_000_000
+    ) {
+      setLocalError(c.invalidLimitError);
+      return;
+    }
+    setLocalError(null);
+    const ok = await onSaveLimit(item.model, parsed);
+    if (ok) {
+      setIsEditing(false);
+    }
+  }
+
+  async function handleReset() {
+    setLocalError(null);
+    const ok = await onSaveLimit(item.model, null);
+    if (ok) {
+      setIsEditing(false);
+    }
+  }
+
+  const displayedError = localError ?? limitError;
 
   return (
     <div
@@ -212,9 +270,16 @@ function CascadeModelRow({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold text-foreground">
-            {item.label}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-xs font-semibold text-foreground">
+              {item.label}
+            </p>
+            {item.isCustomLimit && (
+              <span className="shrink-0 rounded-full border border-savings/40 bg-savings-soft px-1.5 py-0.5 text-[9px] font-semibold text-savings">
+                {c.customLimitBadge}
+              </span>
+            )}
+          </div>
           <p className="truncate font-mono text-[10px] text-muted-foreground">
             {item.model}
           </p>
@@ -229,16 +294,106 @@ function CascadeModelRow({
         </span>
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-[11px]">
-        <span className="font-mono tabular-nums text-foreground">
-          {limitDisplay}
-        </span>
-        {item.limit > 0 && (
-          <span className="font-mono tabular-nums text-muted-foreground">
-            {item.percent.toFixed(item.percent >= 10 || item.percent === 0 ? 0 : 1)}%
-          </span>
-        )}
-      </div>
+      {!isEditing ? (
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="font-mono tabular-nums text-foreground">
+              {limitDisplay}
+            </span>
+            <button
+              id={`ai-limit-edit-${item.model}`}
+              type="button"
+              onClick={openEditor}
+              aria-label={`${c.editLimitAria}: ${item.label}`}
+              title={c.editLimitAria}
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+          </div>
+          {item.limit > 0 && (
+            <span className="font-mono tabular-nums text-muted-foreground">
+              {item.percent.toFixed(item.percent >= 10 || item.percent === 0 ? 0 : 1)}%
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5 pt-0.5">
+          <Input
+            id={`ai-limit-input-${item.model}`}
+            type="number"
+            min={1}
+            max={1_000_000}
+            step={1}
+            value={limitInput}
+            disabled={isSavingLimit}
+            onChange={(e) => setLimitInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void handleSubmit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                closeEditor();
+              }
+            }}
+            aria-label={`${c.editLimitAria}: ${item.label}`}
+            className="h-7 min-w-0 flex-1 px-2 font-mono text-xs tabular-nums"
+          />
+          <button
+            id={`ai-limit-save-${item.model}`}
+            type="button"
+            disabled={isSavingLimit}
+            onClick={() => void handleSubmit()}
+            aria-label={c.saveLimitCta}
+            title={c.saveLimitCta}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-colors hover:bg-[#155738] disabled:opacity-60 cursor-pointer"
+          >
+            {isSavingLimit ? (
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Check className="h-3.5 w-3.5" />
+            )}
+          </button>
+          {item.isCustomLimit && item.defaultLimit > 0 && (
+            <button
+              id={`ai-limit-reset-${item.model}`}
+              type="button"
+              disabled={isSavingLimit}
+              onClick={() => void handleReset()}
+              aria-label={c.resetLimitCta}
+              title={c.resetLimitCta}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-60 cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" />
+            </button>
+          )}
+          <button
+            id={`ai-limit-cancel-${item.model}`}
+            type="button"
+            disabled={isSavingLimit}
+            onClick={closeEditor}
+            aria-label={c.cancelEditCta}
+            title={c.cancelEditCta}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-60 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {!isEditing && limitSaved && (
+        <p className="flex items-center gap-1 text-[10px] font-medium text-primary">
+          <CheckCircle2 className="h-3 w-3" />
+          <span>{c.limitSavedNotice}</span>
+        </p>
+      )}
+      {displayedError && (
+        <p className="flex items-center gap-1 text-[10px] font-medium text-destructive">
+          <AlertCircle className="h-3 w-3 shrink-0" />
+          <span>{displayedError}</span>
+        </p>
+      )}
 
       {item.limit > 0 && (
         <div
@@ -270,7 +425,11 @@ function TaskCascadeCard({
   isSaving,
   savedNotice,
   errorNotice,
+  savingLimitModel,
+  savedLimitModel,
+  limitErrors,
   onSaveOverride,
+  onSaveModelLimit,
 }: {
   snapshot: TaskCascadeSnapshot;
   knownModels: AdminAiSettingsPayload["knownModels"];
@@ -279,7 +438,14 @@ function TaskCascadeCard({
   isSaving: boolean;
   savedNotice: boolean;
   errorNotice: string | null;
+  savingLimitModel: string | null;
+  savedLimitModel: string | null;
+  limitErrors: Partial<Record<string, string | null>>;
   onSaveOverride: (task: AiTask, overrideModel: string | null) => Promise<void>;
+  onSaveModelLimit: (
+    model: string,
+    dailyRpdLimit: number | null
+  ) => Promise<boolean>;
 }) {
   const c = dict.adminUsage.cascades;
   const TaskIcon = TASK_ICONS[snapshot.task];
@@ -369,6 +535,16 @@ function TaskCascadeCard({
                 intlLocale={intlLocale}
                 dict={dict}
                 highlighted
+                isSavingLimit={
+                  savingLimitModel === snapshot.overrideModelSnapshot.model
+                }
+                limitSaved={
+                  savedLimitModel === snapshot.overrideModelSnapshot.model
+                }
+                limitError={
+                  limitErrors[snapshot.overrideModelSnapshot.model] ?? null
+                }
+                onSaveLimit={onSaveModelLimit}
               />
             </div>
           )}
@@ -379,6 +555,10 @@ function TaskCascadeCard({
               item={item}
               intlLocale={intlLocale}
               dict={dict}
+              isSavingLimit={savingLimitModel === item.model}
+              limitSaved={savedLimitModel === item.model}
+              limitError={limitErrors[item.model] ?? null}
+              onSaveLimit={onSaveModelLimit}
             />
           ))}
         </div>
@@ -483,6 +663,12 @@ export function AdminUsageClient({
     Partial<Record<AiTask, string | null>>
   >({});
 
+  const [savingLimitModel, setSavingLimitModel] = useState<string | null>(null);
+  const [savedLimitModel, setSavedLimitModel] = useState<string | null>(null);
+  const [limitErrors, setLimitErrors] = useState<
+    Partial<Record<string, string | null>>
+  >({});
+
   async function fetchReport(
     nextPeriod: UsagePeriod,
     nextSort: UsageSort,
@@ -584,6 +770,53 @@ export function AdminUsageClient({
       }));
     } finally {
       setSavingTask(null);
+    }
+  }
+
+  async function handleSaveModelLimit(
+    model: string,
+    dailyRpdLimit: number | null
+  ): Promise<boolean> {
+    setSavingLimitModel(model);
+    setSavedLimitModel(null);
+    setLimitErrors((prev) => ({ ...prev, [model]: null }));
+
+    try {
+      const response = await fetch("/api/admin/ai-model-limits", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, daily_rpd_limit: dailyRpdLimit }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | AdminAiSettingsPayload
+        | { error?: string }
+        | null;
+
+      if (!response.ok || !payload || !("tasks" in payload)) {
+        setLimitErrors((prev) => ({
+          ...prev,
+          [model]:
+            (payload && "error" in payload && payload.error) ||
+            dict.adminUsage.cascades.limitSaveFailed,
+        }));
+        return false;
+      }
+
+      setAiSettings(payload);
+      setSavedLimitModel(model);
+      setTimeout(() => {
+        setSavedLimitModel((current) => (current === model ? null : current));
+      }, 2500);
+      return true;
+    } catch {
+      setLimitErrors((prev) => ({
+        ...prev,
+        [model]: dict.adminUsage.cascades.limitSaveFailed,
+      }));
+      return false;
+    } finally {
+      setSavingLimitModel(null);
     }
   }
 
@@ -693,7 +926,11 @@ export function AdminUsageClient({
               isSaving={savingTask === taskSnapshot.task}
               savedNotice={savedTask === taskSnapshot.task}
               errorNotice={taskErrors[taskSnapshot.task] ?? null}
+              savingLimitModel={savingLimitModel}
+              savedLimitModel={savedLimitModel}
+              limitErrors={limitErrors}
               onSaveOverride={handleSaveOverride}
+              onSaveModelLimit={handleSaveModelLimit}
             />
           ))}
         </div>

@@ -18,11 +18,12 @@
 | **#9b-fix** | `f53abd2` | Sprint 4 Fix — Whole-package unit parsing & math hardening, transparent `/shopping` breakdown, persistent selected plan, plan deletion & clearer `Powtórz na Dzień X` label | Done |
 | **#9b-fix2** | `997d8d0` | Sprint 4 Polish — Rename repeat button to `Powtórz jutro` & fix `/shopping` toggle race / mutual exclusion | Done |
 | **#10** | `60b9930` | Sprint 5 — PL/UA i18n switcher (`008_sprint5_language_and_days.sql`), 1–7 day plans, profile language sync & localized Google OAuth | Done |
-| **#10-cascade** | *(pending)* | Disjoint Task-Specific Model Cascades (`009_ai_task_settings.sql`), PT RPD Tracker & Admin Manual Model Switcher | Done |
+| **#10-cascade** | `70db20f` | Disjoint Task-Specific Model Cascades (`009_ai_task_settings.sql`), PT RPD Tracker & Admin Manual Model Switcher | Done |
+| **#10-limits** | *(pending)* | Admin-Editable Per-Model Daily RPD Limits (`010_ai_model_limits.sql`, `PATCH /api/admin/ai-model-limits`, inline editor) | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10-cascade)
+## Summary of Latest Steps (#5–#10-limits)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).

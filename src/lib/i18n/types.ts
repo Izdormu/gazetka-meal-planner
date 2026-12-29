@@ -435,6 +435,14 @@ export interface Dictionary {
       rpdSuffix: string;
       poolTotalLabel: string;
       customModelLabel: string;
+      editLimitAria: string;
+      saveLimitCta: string;
+      cancelEditCta: string;
+      resetLimitCta: string;
+      customLimitBadge: string;
+      invalidLimitError: string;
+      limitSavedNotice: string;
+      limitSaveFailed: string;
     };
   };
 }

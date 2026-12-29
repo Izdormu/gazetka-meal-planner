@@ -1,5 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchPacificDayModelCounts } from "@/lib/ai/gemini";
+import {
+  fetchCustomModelLimits,
+  fetchPacificDayModelCounts,
+} from "@/lib/ai/gemini";
 import {
   AI_TASKS,
   getModelDisplayLabel,
@@ -17,6 +20,8 @@ export type CascadeModelSnapshot = {
   label: string;
   used: number;
   limit: number;
+  defaultLimit: number;
+  isCustomLimit: boolean;
   remaining: number;
   percent: number;
   status: CascadeModelStatus;
@@ -51,18 +56,31 @@ function buildPercent(used: number, limit: number): number {
   return Math.min(100, Math.round((used / limit) * 1000) / 10);
 }
 
+function resolveModelLimit(
+  model: string,
+  customLimits: Record<string, number>
+): { limit: number; defaultLimit: number; isCustomLimit: boolean } {
+  const defaultLimit = MODEL_DAILY_RPD_LIMITS[model] ?? 0;
+  const customLimit = customLimits[model];
+  const isCustomLimit =
+    customLimit !== undefined && customLimit !== defaultLimit;
+  const limit = customLimit ?? defaultLimit;
+  return { limit, defaultLimit, isCustomLimit };
+}
+
 /**
- * Loads admin AI task override settings and current Pacific Time (00:00 PT)
- * per-model RPD usage counts for all 3 disjoint task cascades.
+ * Loads admin AI task override settings, custom per-model RPD limits, and
+ * current Pacific Time (00:00 PT) per-model RPD usage counts.
  */
 export async function getAdminAiCascadeOverview(
   admin: SupabaseClient<Database>
 ): Promise<AdminAiSettingsPayload> {
   const pacificDayStartUtc = getPacificDayStartUtcIso();
 
-  const [settingsResult, ptCounts] = await Promise.all([
+  const [settingsResult, ptCounts, customLimits] = await Promise.all([
     admin.from("ai_task_settings").select("task, override_model, updated_at"),
     fetchPacificDayModelCounts(admin, pacificDayStartUtc),
+    fetchCustomModelLimits(admin),
   ]);
 
   if (settingsResult.error) {
@@ -102,7 +120,10 @@ export async function getAdminAiCascadeOverview(
 
     const models: CascadeModelSnapshot[] = cascade.map((model) => {
       const used = ptCounts[model] ?? 0;
-      const limit = MODEL_DAILY_RPD_LIMITS[model] ?? 0;
+      const { limit, defaultLimit, isCustomLimit } = resolveModelLimit(
+        model,
+        customLimits
+      );
       const remaining = Math.max(0, limit - used);
       const isExhausted = limit > 0 && used >= limit;
 
@@ -130,6 +151,8 @@ export async function getAdminAiCascadeOverview(
         label: getModelDisplayLabel(model),
         used,
         limit,
+        defaultLimit,
+        isCustomLimit,
         remaining,
         percent: buildPercent(used, limit),
         status,
@@ -139,13 +162,18 @@ export async function getAdminAiCascadeOverview(
     let overrideModelSnapshot: CascadeModelSnapshot | null = null;
     if (overrideModel !== null && !overrideInCascade) {
       const used = ptCounts[overrideModel] ?? 0;
-      const limit = MODEL_DAILY_RPD_LIMITS[overrideModel] ?? 0;
+      const { limit, defaultLimit, isCustomLimit } = resolveModelLimit(
+        overrideModel,
+        customLimits
+      );
       const remaining = limit > 0 ? Math.max(0, limit - used) : 0;
       overrideModelSnapshot = {
         model: overrideModel,
         label: getModelDisplayLabel(overrideModel),
         used,
         limit,
+        defaultLimit,
+        isCustomLimit,
         remaining,
         percent: buildPercent(used, limit),
         status: "active",
@@ -163,14 +191,17 @@ export async function getAdminAiCascadeOverview(
     };
   });
 
-  const knownModels: KnownModelOption[] = Object.entries(
+  const knownModels: KnownModelOption[] = Object.keys(
     MODEL_DAILY_RPD_LIMITS
-  ).map(([model, limit]) => ({
-    model,
-    label: getModelDisplayLabel(model),
-    limit,
-    used: ptCounts[model] ?? 0,
-  }));
+  ).map((model) => {
+    const { limit } = resolveModelLimit(model, customLimits);
+    return {
+      model,
+      label: getModelDisplayLabel(model),
+      limit,
+      used: ptCounts[model] ?? 0,
+    };
+  });
 
   return {
     pacificDayStartUtc,
