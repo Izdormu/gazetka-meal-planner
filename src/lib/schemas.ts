@@ -133,9 +133,11 @@ export const GeneratedPlanSchema = z.object({
   meals: z.array(GeneratedMealSchema).min(1),
 });
 
+export const AppLanguageSchema = z.enum(["pl", "ua"]);
+
 export const GeneratePlanRequestSchema = z.object({
   store: PlanStoreChoiceSchema,
-  days_count: z.number().int().min(3).max(7),
+  days_count: z.number().int().min(1).max(7),
   household_size: z.number().int().min(1).max(12),
   weekly_budget_pln: z.number().positive().max(10000).nullable(),
   mode: PlanModeSchema,
@@ -144,6 +146,7 @@ export const GeneratePlanRequestSchema = z.object({
     .max(30)
     .default([]),
   include_staples: z.boolean().default(false),
+  language: AppLanguageSchema.optional(),
 });
 
 export const UpdateShoppingItemSchema = z
@@ -160,6 +163,7 @@ export const UpdateShoppingItemSchema = z
 export const SwapMealRequestSchema = z.object({
   plan_id: z.string().uuid(),
   meal_id: z.string().uuid(),
+  language: AppLanguageSchema.optional(),
 });
 
 export const CookTwoDaysRequestSchema = z.object({
@@ -181,6 +185,7 @@ export const UserProfileFormSchema = z.object({
   excluded_ingredients: z.array(z.string().trim().min(1)),
   household_size: z.number().int().min(1).max(12),
   weekly_budget_pln: z.number().positive().nullable(),
+  language: AppLanguageSchema.optional(),
 });
 
 export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;

@@ -16,11 +16,12 @@
 | **#9a-fix** | `38e893e` | Gemini Resilience — Keep `gemini-3.5-flash` primary (20s timeout) with automatic fallback chain (`gemini-3-flash-preview` → `gemini-3.1-flash-lite`) | Done |
 | **#9b** | `5d1e33a` | Sprint 4 — Interactive `/shopping` cart (live totals & toggles), Smart Swap (`POST /api/swap-meal`), Cook for 2 Days & per-user 24h rate limit | Done |
 | **#9b-fix** | `f53abd2` | Sprint 4 Fix — Whole-package unit parsing & math hardening, transparent `/shopping` breakdown, persistent selected plan, plan deletion & clearer `Powtórz na Dzień X` label | Done |
-| **#9b-fix2** | *(pending)* | Sprint 4 Polish — Rename repeat button to `Powtórz jutro` & fix `/shopping` toggle race / mutual exclusion | Done |
+| **#9b-fix2** | `997d8d0` | Sprint 4 Polish — Rename repeat button to `Powtórz jutro` & fix `/shopping` toggle race / mutual exclusion | Done |
+| **#10** | *(pending)* | Sprint 5 — PL/UA i18n switcher (`008_sprint5_language_and_days.sql`), 1–7 day plans, profile language sync & localized Google OAuth | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#9b-fix2)
+## Summary of Latest Steps (#5–#10)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -69,15 +70,29 @@
 - Added `DELETE /api/meal-plans/[id]` (RLS-scoped owner deletion, cascades `meals` & `shopping_items`) with inline confirmation card in `PlanViewer`.
 - Updated repeat button copy from `Gotuj na 2 dni` to **`Powtórz na Dzień X`** and added transparent breakdown badge in `/shopping` (`2 opak. • łącznie 180 g (1 opak. = 120 g)`).
 
-### Крок #9b-fix2 — Repeat Button Copy & Shopping Cart Toggle Race / Mutual Exclusion
+### Крок #9b-fix2 (`997d8d0`) — Repeat Button Copy & Shopping Cart Toggle Race / Mutual Exclusion
 - Renamed repeat button copy to **`Powtórz jutro`** in `src/lib/i18n/pl.ts` and `src/components/plan/plan-viewer.tsx`.
 - Fixed `/shopping` toggles (`src/components/shopping/shopping-shell.tsx`): made `W koszyku` (`is_bought`) and `Mam już w domu` (`already_at_home`) mutually exclusive in a single click, removed `disabled={isPending}` button lockout, added per-item sequence numbers (`requestSeqRef`) so stale `PATCH` responses never overwrite newer taps, debounced `router.refresh()` (1.2s after all in-flight toggles settle), preserved pending local flags across prop sync, prioritized `current` selected plan ID over URL param, and adjusted the header progress counter denominator to exclude `already_at_home` items.
 
+### Крок #10 — Sprint 5: PL/UA Switcher, 1–7 Day Plans, Profile Language Sync & Google OAuth Polish
+- Applied non-destructive `supabase/migrations/008_sprint5_language_and_days.sql` on live Supabase (`user_profiles.language` `'pl' | 'ua'` default `'pl'`, `meal_plans.days_count` CHECK `1..7`).
+- Added complete Ukrainian dictionary `src/lib/i18n/ua.ts`, `getServerLocale()` (`src/lib/i18n/server.ts`), PL/UA day pluralization helpers (`getDaysUnit`, `formatDaysCount`), `POST /api/profile/language`, `LocaleProvider` + `useLocale()`, and **`PL | UA`** `LanguageSwitcher` in the header, `/profile`, and `/login`.
+- Added `cyrillic-ext` subset to Google Fonts in `src/app/layout.tsx` and localized `MobileShell`, `HeaderBrand`, `BottomNav`, `PlanGeneratorWizard`, `PlanViewer`, `ShoppingShell`, `ProfileShell`, `LoginPage`, `LoginForm`, and API error responses.
+- Enabled **1–7 day plans** across `GeneratePlanRequestSchema`, `PlanGeneratorWizard` (`grid-cols-4 sm:grid-cols-7`), and `POST /api/generate-plan` (with 1-day Zero Waste prompt adaptation; `Powtórz jutro` stays hidden when `days_count === 1`).
+- Updated `POST /api/generate-plan` and `POST /api/swap-meal` prompts to generate meal titles & steps in Ukrainian when `UA` is selected while keeping Polish supermarket product names intact.
+- Preserved `DELETE /api/meal-plans/[id]` and inline delete confirmation (now localized PL/UA), ensured profile defaults pre-fill `/plan` wizard, and updated `/auth/callback` to handle both PKCE `code` (Google OAuth + Magic Link) and `token_hash` + `type` email OTP fallback.
+
 ---
 
-## Manual Setup & Next Checks
-1. Verify plan persistence: select an older plan on `/plan`, tap bottom-nav **Koszyk** → confirm the exact same plan opens in `/shopping` (and vice versa).
-2. Verify **Powtórz na Dzień X** & breakdown: repeat a meal containing ham/meat onto the next day, open `/shopping`, and confirm total grams, package count (`2 opak. • łącznie 180 g (1 opak. = 120 g)`), and live checkout total match.
-3. Verify **Usuń plan**: click the trash icon beside **Nowy plan**, confirm inline, and verify the plan and its shopping list are deleted cleanly.
-4. Add **`CRON_SECRET`** (random string) in **Vercel Project Settings → Environment Variables** (`Production`) for `GET /api/cron/cleanup-flyers`.
-5. **Next sprint candidate (Крок #10 / Sprint 5):** Ukrainian (`UA`) i18n switcher, Google OAuth setup in Supabase, and PDF flyer OCR/polish refinements.
+## Manual Setup Checklist (Google OAuth & Vercel)
+1. **Google Cloud Console:**
+   - Create an **OAuth 2.0 Client ID** (Application type: **Web application**).
+   - Add Authorized redirect URI: `https://icxlfmmbqahkxhobnxur.supabase.co/auth/v1/callback`.
+2. **Supabase Dashboard (`icxlfmmbqahkxhobnxur`):**
+   - Go to **Authentication → Providers → Google**, toggle **Enable**, and paste your Google **Client ID** and **Client Secret**.
+   - Go to **Authentication → URL Configuration → Redirect URLs** and confirm `https://gazetka-meal-planner.vercel.app/auth/callback` (and `http://localhost:3000/auth/callback` for local dev) are listed.
+3. **Vercel Environment Variables:**
+   - Add **`CRON_SECRET`** (random string) in `Production` for `GET /api/cron/cleanup-flyers`.
+4. **Next verification checks:**
+   - Switch **`PL | UA`** in header & `/profile`, confirm reload persistence and UA generation of a **1-day** plan (`1 день`, no `Повторити завтра` button, Polish store product names kept intact).
+   - Confirm **`Увійти через Google` / `Kontynuuj z Google`** works end-to-end once Step 1–2 above are enabled.

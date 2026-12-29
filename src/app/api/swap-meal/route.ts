@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { generateContentWithFallback } from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
 import { getDictionary } from "@/lib/i18n";
+import { getServerLocale } from "@/lib/i18n/server";
 import { MODE_INSTRUCTIONS, normalizePlanMode } from "@/lib/modes";
 import { recalculateAndSyncShoppingItems } from "@/lib/plan-recalculate";
 import { SwapMealRequestSchema, SwappedMealOutputSchema } from "@/lib/schemas";
@@ -19,8 +20,6 @@ import type {
 import type { DealSummary } from "@/types/plan-view";
 
 export const maxDuration = 60;
-
-const dict = getDictionary("pl");
 
 const SWAPPED_MEAL_JSON_SCHEMA = {
   type: "object",
@@ -104,6 +103,9 @@ function getWarsawTodayIso(): string {
 }
 
 export async function POST(request: Request) {
+  let activeLocale = await getServerLocale();
+  let dict = getDictionary(activeLocale);
+
   const supabase = await createClient();
   if (!supabase) {
     return NextResponse.json(
@@ -144,7 +146,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const { plan_id, meal_id } = parsedRequest.data;
+  const { plan_id, meal_id, language } = parsedRequest.data;
+
+  if (language) {
+    activeLocale = language;
+    dict = getDictionary(activeLocale);
+  }
 
   // Authenticated SSR client enforces ownership via RLS (user_id = auth.uid()).
   const { data: plan, error: planError } = await supabase
@@ -408,6 +415,11 @@ export async function POST(request: Request) {
         "2. BASIC PANTRY STAPLES ONLY: Outside ACTIVE_DEALS, you may ONLY use `salt`, `pepper`, `oil`, or `water` (`pantry_staple` set, `deal_id: null`, `staple_id: null`).",
       ];
 
+  const languageRule =
+    activeLocale === "ua"
+      ? "5. LANGUAGE: Write `title` and `recipe_steps[].instruction` in natural Ukrainian (UA). For `ingredients_used[].name`, keep the original Polish supermarket product name from ACTIVE_DEALS/OPTIONAL_STORE_STAPLES intact (you may add a short Ukrainian translation in parentheses if helpful). Keep `recipe_steps` concise (2–5 steps)."
+      : "5. LANGUAGE: Write `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise (2–5 steps).";
+
   const promptParts = [
     "You are an expert Polish meal planner and Zero Waste grocery optimizer.",
     `Replace ONE meal (day_number: ${targetMeal.day_number}, meal_type: "${targetMeal.meal_type}") for ${householdSize} person(s).`,
@@ -421,7 +433,7 @@ export async function POST(request: Request) {
     ...sourceRules,
     "3. ZERO WASTE PRIORITY: Strongly prioritize reusing ingredients from OPENED_PACKAGES (especially ones with leftover_g > 0) so no new unnecessary packages are opened.",
     `4. Set \`amount_g\` as TOTAL grams for all ${householdSize} person(s). Set \`macros\` per ONE serving.`,
-    "5. LANGUAGE: Write `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise (2–5 steps).",
+    languageRule,
     `6. Set day_number=${targetMeal.day_number} and meal_type="${targetMeal.meal_type}".`,
     "",
     "OPENED_PACKAGES:",

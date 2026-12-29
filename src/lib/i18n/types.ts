@@ -6,8 +6,8 @@ import type {
   StoreSlug,
 } from "@/types/database";
 
-/** Supported locales. Polish ('pl') is primary; Ukrainian ('uk') is planned next. */
-export type Locale = "pl" | "uk";
+/** Supported locales. Polish ('pl') is default; Ukrainian ('ua') is fully supported. */
+export type Locale = "pl" | "ua";
 
 export interface Dictionary {
   app: {
@@ -213,7 +213,9 @@ export interface Dictionary {
     excludedEmpty: string;
     languageTitle: string;
     languagePolish: string;
+    languageUkrainian: string;
     languageUkrainianSoon: string;
+    languageSwitchHint: string;
     savePreferencesCta: string;
     savedSuccess: string;
     savedLocallyHint: string;

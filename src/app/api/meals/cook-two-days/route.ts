@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { getDictionary } from "@/lib/i18n";
+import { getServerLocale } from "@/lib/i18n/server";
 import { recalculateAndSyncShoppingItems } from "@/lib/plan-recalculate";
 import { CookTwoDaysRequestSchema } from "@/lib/schemas";
 import { STORE_STAPLES_BY_ID } from "@/lib/store-staples";
 import { createClient } from "@/lib/supabase/server";
 import type { DealRow } from "@/types/database";
 
-const dict = getDictionary("pl");
-
 export async function POST(request: Request) {
+  const dict = getDictionary(await getServerLocale());
   const supabase = await createClient();
   if (!supabase) {
     return NextResponse.json(

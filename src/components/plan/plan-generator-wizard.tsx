@@ -31,7 +31,8 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getDictionary } from "@/lib/i18n";
+import { useLocale } from "@/components/i18n/locale-provider";
+import { formatDaysCount, getDaysUnit } from "@/lib/i18n";
 import { normalizePlanMode, PLAN_MODES } from "@/lib/modes";
 import { cn } from "@/lib/utils";
 import type {
@@ -48,15 +49,13 @@ import type {
   SavedPlanBundle,
 } from "@/types/plan-view";
 
-const dict = getDictionary("pl");
-
 const STORE_CHOICES: readonly PlanStoreChoice[] = [
   "biedronka",
   "lidl",
   "mix",
 ] as const;
 
-const DAYS_OPTIONS = [3, 4, 5, 6, 7] as const;
+const DAYS_OPTIONS = [1, 2, 3, 4, 5, 6, 7] as const;
 
 const MODE_ICONS: Record<PlanMode, typeof Wallet> = {
   budget: Wallet,
@@ -94,6 +93,7 @@ export function PlanGeneratorWizard({
   onCancel,
   onPlanGenerated,
 }: PlanGeneratorWizardProps) {
+  const { locale, dict } = useLocale();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [store, setStore] = useState<PlanStoreChoice>(() =>
     getInitialStore(initialProfile)
@@ -175,6 +175,7 @@ export function PlanGeneratorWizard({
           mode,
           excluded_ingredients: excludedIngredients,
           include_staples: includeStaples,
+          language: locale,
         }),
       });
 
@@ -407,7 +408,7 @@ export function PlanGeneratorWizard({
             <div className="space-y-5">
               <div className="space-y-2.5">
                 <Label>{dict.generator.daysLabel}</Label>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid grid-cols-4 gap-2 sm:grid-cols-7">
                   {DAYS_OPTIONS.map((days) => {
                     const active = daysCount === days;
                     return (
@@ -426,7 +427,7 @@ export function PlanGeneratorWizard({
                       >
                         <span className="font-mono leading-none">{days}</span>
                         <span className="mt-0.5 text-[10px] font-medium opacity-85">
-                          {dict.generator.daysSuffix}
+                          {getDaysUnit(days, locale)}
                         </span>
                       </button>
                     );
@@ -646,7 +647,7 @@ export function PlanGeneratorWizard({
                     {dict.storeChoices[store].label}
                   </Badge>
                   <Badge variant="outline">
-                    {daysCount} {dict.generator.daysSuffix}
+                    {formatDaysCount(daysCount, locale)}
                   </Badge>
                   <Badge variant="outline">
                     {householdSize} {dict.profile.householdUnit}

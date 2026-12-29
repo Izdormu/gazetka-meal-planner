@@ -4,6 +4,8 @@ export type PlanStoreChoice = StoreSlug | "mix";
 
 export type FlyerStatus = "draft" | "active" | "published" | "archived";
 
+export type AppLanguage = "pl" | "ua";
+
 export type PlanMode =
   | "high_protein"
   | "airfryer_15m"
@@ -77,6 +79,7 @@ export type UserProfileRow = {
   excluded_ingredients: string[];
   household_size: number;
   weekly_budget_pln: number | null;
+  language: AppLanguage;
   created_at: string;
   updated_at: string;
 };
@@ -208,6 +211,7 @@ export type Database = {
           excluded_ingredients?: string[];
           household_size?: number;
           weekly_budget_pln?: number | null;
+          language?: AppLanguage;
           created_at?: string;
           updated_at?: string;
         };
@@ -218,6 +222,7 @@ export type Database = {
           excluded_ingredients?: string[];
           household_size?: number;
           weekly_budget_pln?: number | null;
+          language?: AppLanguage;
           created_at?: string;
           updated_at?: string;
         };

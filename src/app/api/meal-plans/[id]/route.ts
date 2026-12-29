@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDictionary } from "@/lib/i18n";
+import { getServerLocale } from "@/lib/i18n/server";
 import { createClient } from "@/lib/supabase/server";
 
-const dict = getDictionary("pl");
 const UuidSchema = z.string().uuid();
 
 export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const dict = getDictionary(await getServerLocale());
   const { id } = await context.params;
   if (!UuidSchema.safeParse(id).success) {
     return NextResponse.json(

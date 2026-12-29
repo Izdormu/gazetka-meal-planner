@@ -14,11 +14,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { sanitizeNextPath } from "@/lib/auth/redirect";
-import { getDictionary } from "@/lib/i18n";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { MagicLinkFormSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
-
-const dict = getDictionary("pl");
 
 interface LoginFormProps {
   isSupabaseConfigured: boolean;
@@ -31,6 +29,7 @@ export function LoginForm({
   initialError,
   nextPath = "/plan",
 }: LoginFormProps) {
+  const { dict } = useLocale();
   const [email, setEmail] = useState("");
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [isEmailLoading, setIsEmailLoading] = useState(false);

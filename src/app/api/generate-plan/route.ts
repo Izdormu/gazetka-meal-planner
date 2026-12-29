@@ -4,6 +4,7 @@ import { generateContentWithFallback } from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
 import { isAdminUser } from "@/lib/auth/admin";
 import { getDictionary } from "@/lib/i18n";
+import { getServerLocale } from "@/lib/i18n/server";
 import { calculateWholePackageShopping } from "@/lib/meal-plan-calculator";
 import { MODE_INSTRUCTIONS } from "@/lib/modes";
 import {
@@ -18,8 +19,6 @@ import type { IngredientUsed, StoreSlug } from "@/types/database";
 export const maxDuration = 60;
 
 const DAILY_PLAN_LIMIT = 5;
-
-const dict = getDictionary("pl");
 
 const GENERATED_PLAN_JSON_SCHEMA = {
   type: "object",
@@ -106,6 +105,9 @@ function getWarsawTodayIso(): string {
 }
 
 export async function POST(request: Request) {
+  let activeLocale = await getServerLocale();
+  let dict = getDictionary(activeLocale);
+
   const supabase = await createClient();
   if (!supabase) {
     return NextResponse.json(
@@ -173,7 +175,13 @@ export async function POST(request: Request) {
     mode,
     excluded_ingredients,
     include_staples,
+    language,
   } = parsedRequest.data;
+
+  if (language) {
+    activeLocale = language;
+    dict = getDictionary(activeLocale);
+  }
 
   const targetStores: StoreSlug[] =
     store === "mix" ? ["biedronka", "lidl"] : [store];
@@ -307,6 +315,16 @@ export async function POST(request: Request) {
         "2. BASIC PANTRY STAPLES ONLY: Outside ACTIVE_DEALS, you may ONLY use `salt`, `pepper`, `oil`, or `water`. For those, set `deal_id` to null, `staple_id` to null, and `pantry_staple` to one of those exact strings.",
       ];
 
+  const zeroWasteRule =
+    days_count === 1
+      ? "3. ZERO WASTE (1-DAY PLAN): Reuse the same opened packages across breakfast, lunch, and dinner of this single day so nothing goes to waste and do NOT force multi-day leftovers."
+      : "3. ZERO WASTE: Reuse opened packages across multiple meals and days so the sum of `amount_g` per `deal_id` (or `staple_id`) aligns closely with multiples of `package_weight_g`.";
+
+  const languageRule =
+    activeLocale === "ua"
+      ? "6. LANGUAGE: Write every `title` and `recipe_steps[].instruction` in natural Ukrainian (UA). For `ingredients_used[].name`, keep the original Polish supermarket product name from ACTIVE_DEALS/OPTIONAL_STORE_STAPLES intact (you may add a short Ukrainian translation in parentheses if helpful). Keep `recipe_steps` concise and practical (2–5 steps per meal)."
+      : "6. LANGUAGE: Write every `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise and practical (2–5 steps per meal).";
+
   const promptParts = [
     "You are an expert Polish meal planner and Zero Waste grocery optimizer.",
     `Generate a ${days_count}-day meal plan with 3 meals per day (breakfast, lunch, dinner) for ${household_size} person(s).`,
@@ -316,10 +334,10 @@ export async function POST(request: Request) {
     "",
     "STRICT RULES (MUST OBEY 100%):",
     ...sourceRules,
-    "3. ZERO WASTE: Reuse opened packages across multiple meals and days so the sum of `amount_g` per `deal_id` (or `staple_id`) aligns closely with multiples of `package_weight_g`.",
+    zeroWasteRule,
     `4. QUANTITIES & MACROS: Set \`amount_g\` as the TOTAL grams needed for all ${household_size} person(s) for that meal. Set \`macros\` (\`kcal\`, \`protein_g\`, \`carbs_g\`, \`fat_g\`) per ONE serving.`,
     `5. Return exactly ${days_count * 3} meals covering day_number 1..${days_count} with meal_type breakfast, lunch, and dinner on each day.`,
-    "6. LANGUAGE: Write every `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise and practical (2–5 steps per meal).",
+    languageRule,
     "7. For `airfryer_15m` mode, every meal must have `prep_time_min` <= 15.",
     "",
     "ACTIVE_DEALS:",

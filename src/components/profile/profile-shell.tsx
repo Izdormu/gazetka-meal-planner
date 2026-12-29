@@ -28,13 +28,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { getDictionary } from "@/lib/i18n";
+import { LanguageSwitcher } from "@/components/i18n/language-switcher";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { normalizePlanMode, PLAN_MODES } from "@/lib/modes";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { PlanMode, StoreSlug, UserProfileRow } from "@/types/database";
-
-const dict = getDictionary("pl");
 
 const STORES: StoreSlug[] = ["biedronka", "lidl"];
 
@@ -52,6 +51,7 @@ export function ProfileShell({
   initialProfile,
 }: ProfileShellProps) {
   const router = useRouter();
+  const { locale, dict } = useLocale();
   const [preferredStores, setPreferredStores] = useState<StoreSlug[]>(
     initialProfile?.preferred_stores?.length
       ? initialProfile.preferred_stores
@@ -124,6 +124,7 @@ export function ProfileShell({
             parsedBudget && !Number.isNaN(parsedBudget) && parsedBudget > 0
               ? parsedBudget
               : null,
+          language: locale,
         });
 
         setIsSaving(false);
@@ -441,23 +442,30 @@ export function ProfileShell({
         </CardContent>
       </Card>
 
-      {/* Language selector (PL active, UA ready) */}
+      {/* Language selector (PL / UA) */}
       <Card>
-        <CardContent className="flex items-center justify-between p-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-secondary text-foreground">
-              <Globe className="h-4 w-4" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                {dict.profile.languageTitle}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {dict.profile.languageUkrainianSoon}
-              </p>
+        <CardContent className="flex flex-col gap-3 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-foreground">
+                <Globe className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  {dict.profile.languageTitle}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {locale === "ua"
+                    ? dict.profile.languageUkrainian
+                    : dict.profile.languagePolish}
+                </p>
+              </div>
             </div>
+            <LanguageSwitcher />
           </div>
-          <Badge variant="accent">{dict.profile.languagePolish}</Badge>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {dict.profile.languageSwitchHint}
+          </p>
         </CardContent>
       </Card>
     </div>

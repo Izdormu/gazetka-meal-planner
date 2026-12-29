@@ -22,7 +22,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getDictionary } from "@/lib/i18n";
+import { useLocale } from "@/components/i18n/locale-provider";
+import { formatDaysCount } from "@/lib/i18n";
 import {
   resolveIngredientAmountG,
   resolvePackageWeightG,
@@ -34,15 +35,13 @@ import { cn } from "@/lib/utils";
 import type { ShoppingItemRow } from "@/types/database";
 import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
 
-const dict = getDictionary("pl");
-
 function formatPln(amount: number): string {
   return Number(amount).toFixed(2).replace(".", ",");
 }
 
-function formatPlanDate(iso: string): string {
+function formatPlanDate(iso: string, locale: "pl" | "ua"): string {
   const date = new Date(iso);
-  return new Intl.DateTimeFormat("pl-PL", {
+  return new Intl.DateTimeFormat(locale === "ua" ? "uk-UA" : "pl-PL", {
     day: "2-digit",
     month: "2-digit",
   }).format(date);
@@ -148,6 +147,7 @@ export function ShoppingShell({
   initialSelectedPlanId,
 }: ShoppingShellProps) {
   const router = useRouter();
+  const { locale, dict } = useLocale();
   const [plans, setPlans] = useState<SavedPlanBundle[]>(initialPlans);
   const [prevInitialPlans, setPrevInitialPlans] = useState(initialPlans);
   const [dealsById, setDealsById] =
@@ -618,8 +618,8 @@ export function ShoppingShell({
                 >
                   <div>{dict.modes[entryMode].label}</div>
                   <div className="mt-0.5 font-mono text-[11px] opacity-80">
-                    {entry.plan.days_count} {dict.generator.daysSuffix} ·{" "}
-                    {formatPlanDate(entry.plan.created_at)}
+                    {formatDaysCount(entry.plan.days_count, locale)} ·{" "}
+                    {formatPlanDate(entry.plan.created_at, locale)}
                   </div>
                 </button>
               );

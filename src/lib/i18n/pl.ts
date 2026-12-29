@@ -294,7 +294,10 @@ export const plDictionary: Dictionary = {
     excludedEmpty: "Brak wykluczeń",
     languageTitle: "Język interfejsu",
     languagePolish: "Polski (PL)",
-    languageUkrainianSoon: "Українська (UA) — wkrótce",
+    languageUkrainian: "Українська (UA)",
+    languageUkrainianSoon: "Українська (UA) — aktywny",
+    languageSwitchHint:
+      "Zmień język interfejsu oraz generowanych przepisów AI (nazwy produktów ze sklepu pozostają po polsku).",
     savePreferencesCta: "Zapisz preferencje",
     savedSuccess: "Preferencje zostały zapisane.",
     savedLocallyHint:

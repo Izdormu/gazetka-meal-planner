@@ -3,34 +3,33 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CalendarRange, ShoppingBasket, UserRound } from "lucide-react";
-import { getDictionary } from "@/lib/i18n";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { cn } from "@/lib/utils";
-
-const dict = getDictionary("pl");
-
-const NAV_ITEMS = [
-  {
-    id: "nav-tab-plan",
-    href: "/plan",
-    label: dict.nav.plan,
-    icon: CalendarRange,
-  },
-  {
-    id: "nav-tab-shopping",
-    href: "/shopping",
-    label: dict.nav.shopping,
-    icon: ShoppingBasket,
-  },
-  {
-    id: "nav-tab-profile",
-    href: "/profile",
-    label: dict.nav.profile,
-    icon: UserRound,
-  },
-] as const;
 
 export function BottomNav() {
   const pathname = usePathname();
+  const { dict } = useLocale();
+
+  const navItems = [
+    {
+      id: "nav-tab-plan",
+      href: "/plan",
+      label: dict.nav.plan,
+      icon: CalendarRange,
+    },
+    {
+      id: "nav-tab-shopping",
+      href: "/shopping",
+      label: dict.nav.shopping,
+      icon: ShoppingBasket,
+    },
+    {
+      id: "nav-tab-profile",
+      href: "/profile",
+      label: dict.nav.profile,
+      icon: UserRound,
+    },
+  ] as const;
 
   return (
     <nav
@@ -38,7 +37,7 @@ export function BottomNav() {
       className="fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-md border-t border-border bg-card/95 backdrop-blur-md safe-bottom-nav"
     >
       <ul className="grid grid-cols-3 px-2 pt-1.5">
-        {NAV_ITEMS.map(({ id, href, label, icon: Icon }) => {
+        {navItems.map(({ id, href, label, icon: Icon }) => {
           const isActive =
             pathname === href || pathname.startsWith(`${href}/`);
 
