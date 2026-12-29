@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { ShoppingShell } from "@/components/shopping/shopping-shell";
 import { getDictionary } from "@/lib/i18n";
 import { loadUserPlansAndDeals } from "@/lib/plans/load-user-plans";
+import { SELECTED_PLAN_COOKIE_NAME } from "@/lib/selected-plan";
 import { createClient } from "@/lib/supabase/server";
 import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
 
@@ -17,8 +19,9 @@ async function ShoppingContent({
 }: {
   searchParams: Promise<{ plan?: string | string[] }>;
 }) {
-  const params = await searchParams;
+  const [params, cookieStore] = await Promise.all([searchParams, cookies()]);
   const planParam = Array.isArray(params.plan) ? params.plan[0] : params.plan;
+  const cookiePlanId = cookieStore.get(SELECTED_PLAN_COOKIE_NAME)?.value;
 
   let isAuthenticated = false;
   let initialPlans: SavedPlanBundle[] = [];
@@ -43,7 +46,7 @@ async function ShoppingContent({
       isAuthenticated={isAuthenticated}
       initialPlans={initialPlans}
       initialDealsById={initialDealsById}
-      initialSelectedPlanId={planParam}
+      initialSelectedPlanId={planParam || cookiePlanId}
     />
   );
 }

@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { PlanGeneratorWizard } from "./plan-generator-wizard";
 import { PlanViewer } from "./plan-viewer";
+import { persistSelectedPlanId } from "@/lib/selected-plan";
 import type { UserProfileRow } from "@/types/database";
 import type {
   ActiveFlyerCounts,
@@ -16,6 +18,17 @@ interface PlanShellProps {
   activeFlyerCounts: ActiveFlyerCounts;
   initialPlans: SavedPlanBundle[];
   initialDealsById: Record<string, DealSummary>;
+  initialSelectedPlanId?: string;
+}
+
+function resolveValidPlanId(
+  plans: SavedPlanBundle[],
+  candidate?: string
+): string {
+  if (candidate && plans.some((entry) => entry.plan.id === candidate)) {
+    return candidate;
+  }
+  return plans[0]?.plan.id ?? "";
 }
 
 export function PlanShell({
@@ -24,16 +37,48 @@ export function PlanShell({
   activeFlyerCounts,
   initialPlans,
   initialDealsById,
+  initialSelectedPlanId,
 }: PlanShellProps) {
+  const router = useRouter();
   const [plans, setPlans] = useState<SavedPlanBundle[]>(initialPlans);
+  const [prevInitialPlans, setPrevInitialPlans] = useState(initialPlans);
   const [dealsById, setDealsById] =
     useState<Record<string, DealSummary>>(initialDealsById);
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(
-    initialPlans[0]?.plan.id ?? ""
+  const [prevInitialDeals, setPrevInitialDeals] = useState(initialDealsById);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(() =>
+    resolveValidPlanId(initialPlans, initialSelectedPlanId)
   );
   const [showWizard, setShowWizard] = useState<boolean>(
     initialPlans.length === 0
   );
+
+  // Sync local state cleanly when router.refresh() returns fresh server props.
+  if (initialPlans !== prevInitialPlans) {
+    setPrevInitialPlans(initialPlans);
+    setPlans(initialPlans);
+    setSelectedPlanId((current) =>
+      resolveValidPlanId(initialPlans, current || initialSelectedPlanId)
+    );
+    if (initialPlans.length === 0) {
+      setShowWizard(true);
+    }
+  }
+
+  if (initialDealsById !== prevInitialDeals) {
+    setPrevInitialDeals(initialDealsById);
+    setDealsById(initialDealsById);
+  }
+
+  useEffect(() => {
+    if (selectedPlanId) {
+      persistSelectedPlanId(selectedPlanId);
+    }
+  }, [selectedPlanId]);
+
+  function handleSelectPlan(planId: string) {
+    setSelectedPlanId(planId);
+    persistSelectedPlanId(planId);
+  }
 
   function handlePlanGenerated(
     bundle: SavedPlanBundle,
@@ -48,7 +93,9 @@ export function PlanShell({
     });
     setPlans((prev) => [bundle, ...prev]);
     setSelectedPlanId(bundle.plan.id);
+    persistSelectedPlanId(bundle.plan.id);
     setShowWizard(false);
+    router.refresh();
   }
 
   function handlePlanUpdated(
@@ -69,6 +116,20 @@ export function PlanShell({
         entry.plan.id === updatedBundle.plan.id ? updatedBundle : entry
       )
     );
+    persistSelectedPlanId(updatedBundle.plan.id);
+    router.refresh();
+  }
+
+  function handlePlanDeleted(deletedPlanId: string) {
+    const remaining = plans.filter((entry) => entry.plan.id !== deletedPlanId);
+    const nextPlanId = remaining[0]?.plan.id ?? "";
+    setPlans(remaining);
+    setSelectedPlanId(nextPlanId);
+    persistSelectedPlanId(nextPlanId || null);
+    if (remaining.length === 0) {
+      setShowWizard(true);
+    }
+    router.refresh();
   }
 
   if (showWizard || plans.length === 0) {
@@ -89,8 +150,9 @@ export function PlanShell({
       plans={plans}
       selectedPlanId={selectedPlanId}
       dealsById={dealsById}
-      onSelectPlan={setSelectedPlanId}
+      onSelectPlan={handleSelectPlan}
       onPlanUpdated={handlePlanUpdated}
+      onPlanDeleted={handlePlanDeleted}
       onStartNewPlan={() => setShowWizard(true)}
     />
   );

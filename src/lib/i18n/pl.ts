@@ -176,15 +176,22 @@ export const plDictionary: Dictionary = {
     hideStepsCta: "Ukryj przepis",
     swapMealCta: "Zamień danie",
     swappingMealCta: "Zamieniam...",
-    cookTwoDaysCta: "Gotuj na 2 dni",
-    cookingTwoDaysCta: "Kopiuję...",
+    cookTwoDaysCta: "Powtórz na",
+    cookingTwoDaysCta: "Powtarzam...",
     swappedSuccess: "Danie zostało zamienione, a koszyk i paragon przeliczone.",
-    cookTwoDaysSuccessPrefix: "Skopiowano danie na",
+    cookTwoDaysSuccessPrefix: "Powtórzono danie na",
     cookTwoDaysSuccessSuffix: "i przeliczono koszyk.",
     swapFailed: "Nie udało się zamienić dania. Spróbuj ponownie za chwilę.",
     swapTimeout:
       "Zamiana dania przekroczyła limit czasu serwera (504). Spróbuj ponownie.",
-    cookTwoDaysFailed: "Nie udało się skopiować dania na kolejny dzień.",
+    cookTwoDaysFailed: "Nie udało się powtórzyć dania na kolejny dzień.",
+    deletePlanCta: "Usuń plan",
+    deletingPlanCta: "Usuwanie...",
+    deletePlanConfirmTitle:
+      "Usunąć ten plan posiłków wraz z powiązanym koszykiem?",
+    deletePlanConfirmCta: "Potwierdź usunięcie",
+    deletePlanCancelCta: "Anuluj",
+    deletePlanFailed: "Nie udało się usunąć planu. Spróbuj ponownie.",
     disclaimer:
       "Ceny, gramatury opakowań, oszczędności i makroskładniki są wartościami szacunkowymi wyliczonymi z aktualnych gazetek promocyjnych.",
     macroLabels: {
@@ -234,6 +241,8 @@ export const plDictionary: Dictionary = {
     usedInMealsLabel: "Używane w:",
     packagesUnit: "opak.",
     perPackageLabel: "za opak.",
+    totalNeededPrefix: "łącznie",
+    onePackageLabel: "1 opak.",
     currency: "zł",
     wholePackagesNote:
       "Wszystkie ilości liczymy w pełnych opakowaniach z gazetki (np. 1× 500 g).",

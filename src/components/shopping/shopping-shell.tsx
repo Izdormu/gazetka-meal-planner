@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -22,7 +23,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getDictionary } from "@/lib/i18n";
+import {
+  resolveIngredientAmountG,
+  resolvePackageWeightG,
+} from "@/lib/meal-plan-calculator";
 import { normalizePlanMode } from "@/lib/modes";
+import { persistSelectedPlanId } from "@/lib/selected-plan";
 import { getStoreStapleById } from "@/lib/store-staples";
 import { cn } from "@/lib/utils";
 import type { ShoppingItemRow } from "@/types/database";
@@ -88,21 +94,45 @@ function getItemName(
   return "Produkt";
 }
 
-function getItemWeightG(
+function getEffectivePackageWeightG(
   item: ShoppingItemRow,
   dealsById: Record<string, DealSummary>
-): number | null {
+): number {
   if (item.deal_id && dealsById[item.deal_id]) {
-    return dealsById[item.deal_id].package_weight_g;
-  }
-  if (item.custom_package_weight_g) {
-    return item.custom_package_weight_g;
+    const deal = dealsById[item.deal_id];
+    return resolvePackageWeightG({
+      package_weight_g: deal.package_weight_g,
+      name: deal.name,
+    });
   }
   if (item.staple_id) {
-    return getStoreStapleById(item.staple_id)?.package_weight_g ?? null;
+    const staple = getStoreStapleById(item.staple_id);
+    return resolvePackageWeightG({
+      package_weight_g:
+        item.custom_package_weight_g ?? staple?.package_weight_g ?? 0,
+      name: item.custom_name ?? staple?.name ?? null,
+    });
   }
-  return null;
+  return resolvePackageWeightG({
+    package_weight_g: item.custom_package_weight_g ?? 0,
+    name: item.custom_name,
+  });
 }
+
+function resolveValidPlanId(
+  plans: SavedPlanBundle[],
+  candidate?: string
+): string {
+  if (candidate && plans.some((p) => p.plan.id === candidate)) {
+    return candidate;
+  }
+  return plans[0]?.plan.id ?? "";
+}
+
+type ItemUsageInfo = {
+  totalRequiredG: number;
+  mealUsages: string[];
+};
 
 interface ShoppingShellProps {
   isAuthenticated: boolean;
@@ -117,26 +147,47 @@ export function ShoppingShell({
   initialDealsById,
   initialSelectedPlanId,
 }: ShoppingShellProps) {
+  const router = useRouter();
   const [plans, setPlans] = useState<SavedPlanBundle[]>(initialPlans);
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(() => {
-    if (
-      initialSelectedPlanId &&
-      initialPlans.some((p) => p.plan.id === initialSelectedPlanId)
-    ) {
-      return initialSelectedPlanId;
-    }
-    return initialPlans[0]?.plan.id ?? "";
-  });
+  const [prevInitialPlans, setPrevInitialPlans] = useState(initialPlans);
+  const [dealsById, setDealsById] =
+    useState<Record<string, DealSummary>>(initialDealsById);
+  const [prevInitialDeals, setPrevInitialDeals] = useState(initialDealsById);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(() =>
+    resolveValidPlanId(initialPlans, initialSelectedPlanId)
+  );
   const [pendingItemIds, setPendingItemIds] = useState<Record<string, boolean>>(
     {}
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Sync cleanly when router.refresh() returns fresh server props.
+  if (initialPlans !== prevInitialPlans) {
+    setPrevInitialPlans(initialPlans);
+    setPlans(initialPlans);
+    setSelectedPlanId((current) =>
+      resolveValidPlanId(initialPlans, initialSelectedPlanId || current)
+    );
+  }
+
+  if (initialDealsById !== prevInitialDeals) {
+    setPrevInitialDeals(initialDealsById);
+    setDealsById(initialDealsById);
+  }
+
+  useEffect(() => {
+    if (selectedPlanId) {
+      persistSelectedPlanId(selectedPlanId);
+    }
+  }, [selectedPlanId]);
+
   const activeBundle =
     plans.find((entry) => entry.plan.id === selectedPlanId) ?? plans[0];
 
-  const mealsByItemKey = useMemo(() => {
-    const map = new Map<string, string[]>();
+  // Aggregate required grams and per-meal usages across EVERY meal row
+  // (never deduplicating by meal title, so repeated days always sum properly).
+  const usageByItemKey = useMemo(() => {
+    const map = new Map<string, ItemUsageInfo>();
     if (!activeBundle) return map;
 
     const sortedMeals = [...activeBundle.meals].sort((a, b) => {
@@ -151,24 +202,77 @@ export function ShoppingShell({
     });
 
     for (const meal of sortedMeals) {
-      const mealLabel = `D${meal.day_number}: ${meal.title}`;
-      const seenKeys = new Set<string>();
+      const gramsInMealByKey = new Map<string, number>();
+
       for (const ing of meal.ingredients_used) {
         const key = ing.deal_id
           ? `deal:${ing.deal_id}`
           : ing.staple_id
             ? `staple:${ing.staple_id}`
             : null;
-        if (!key || seenKeys.has(key)) continue;
-        seenKeys.add(key);
-        const list = map.get(key) ?? [];
-        list.push(mealLabel);
-        map.set(key, list);
+        if (!key) continue;
+
+        const amountG = resolveIngredientAmountG(ing);
+        gramsInMealByKey.set(
+          key,
+          (gramsInMealByKey.get(key) ?? 0) + amountG
+        );
+      }
+
+      for (const [key, amountG] of gramsInMealByKey.entries()) {
+        const existing = map.get(key) ?? {
+          totalRequiredG: 0,
+          mealUsages: [],
+        };
+        existing.totalRequiredG += amountG;
+        const label =
+          amountG > 0
+            ? `D${meal.day_number}: ${meal.title} (${Math.round(amountG)} g)`
+            : `D${meal.day_number}: ${meal.title}`;
+        existing.mealUsages.push(label);
+        map.set(key, existing);
       }
     }
 
     return map;
   }, [activeBundle]);
+
+  const itemMetricsById = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        effectiveWeightG: number;
+        totalRequiredG: number;
+        displayPackagesCount: number;
+        mealUsages: string[];
+      }
+    >();
+    if (!activeBundle) return map;
+
+    for (const item of activeBundle.shoppingItems) {
+      const itemKey = item.deal_id
+        ? `deal:${item.deal_id}`
+        : item.staple_id
+          ? `staple:${item.staple_id}`
+          : null;
+      const usage = itemKey ? usageByItemKey.get(itemKey) : undefined;
+      const totalRequiredG = Math.round(usage?.totalRequiredG ?? 0);
+      const effectiveWeightG = getEffectivePackageWeightG(item, dealsById);
+      const displayPackagesCount =
+        effectiveWeightG > 0 && totalRequiredG > 0
+          ? Math.max(1, Math.ceil(totalRequiredG / effectiveWeightG))
+          : Math.max(1, item.packages_count);
+
+      map.set(item.id, {
+        effectiveWeightG,
+        totalRequiredG,
+        displayPackagesCount,
+        mealUsages: usage?.mealUsages ?? [],
+      });
+    }
+
+    return map;
+  }, [activeBundle, dealsById, usageByItemKey]);
 
   const summary = useMemo(() => {
     if (!activeBundle) {
@@ -187,8 +291,11 @@ export function ShoppingShell({
     let boughtCount = 0;
 
     for (const item of activeBundle.shoppingItems) {
-      const unitPrice = getItemUnitPrice(item, initialDealsById);
-      const lineTotal = unitPrice * item.packages_count;
+      const unitPrice = getItemUnitPrice(item, dealsById);
+      const pkgCount =
+        itemMetricsById.get(item.id)?.displayPackagesCount ??
+        item.packages_count;
+      const lineTotal = unitPrice * pkgCount;
 
       if (item.is_bought) {
         boughtCount += 1;
@@ -198,8 +305,7 @@ export function ShoppingShell({
         alreadyAtHomeTotal += lineTotal;
       } else {
         checkoutTotal += lineTotal;
-        savingsTotal +=
-          getItemUnitSavings(item, initialDealsById) * item.packages_count;
+        savingsTotal += getItemUnitSavings(item, dealsById) * pkgCount;
       }
     }
 
@@ -210,7 +316,7 @@ export function ShoppingShell({
       boughtCount,
       totalCount: activeBundle.shoppingItems.length,
     };
-  }, [activeBundle, initialDealsById]);
+  }, [activeBundle, dealsById, itemMetricsById]);
 
   const groupedAisles = useMemo(() => {
     if (!activeBundle) return [];
@@ -228,13 +334,19 @@ export function ShoppingShell({
       .map(([aisle, items]) => ({
         aisle,
         items: [...items].sort((a, b) =>
-          getItemName(a, initialDealsById).localeCompare(
-            getItemName(b, initialDealsById),
+          getItemName(a, dealsById).localeCompare(
+            getItemName(b, dealsById),
             "pl"
           )
         ),
       }));
-  }, [activeBundle, initialDealsById]);
+  }, [activeBundle, dealsById]);
+
+  function handleSelectPlan(planId: string) {
+    setSelectedPlanId(planId);
+    persistSelectedPlanId(planId);
+    setErrorMessage(null);
+  }
 
   async function toggleItemFlag(
     item: ShoppingItemRow,
@@ -287,6 +399,7 @@ export function ShoppingShell({
           };
         })
       );
+      router.refresh();
     } catch (err) {
       // Roll back optimistic change
       setPlans((prev) =>
@@ -415,10 +528,7 @@ export function ShoppingShell({
                 <button
                   key={entry.plan.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedPlanId(entry.plan.id);
-                    setErrorMessage(null);
-                  }}
+                  onClick={() => handleSelectPlan(entry.plan.id)}
                   className={cn(
                     "shrink-0 rounded-xl border px-3 py-2 text-left text-xs transition-colors cursor-pointer",
                     isSelected
@@ -514,23 +624,26 @@ export function ShoppingShell({
               <div className="space-y-2.5">
                 {items.map((item) => {
                   const linkedDeal = item.deal_id
-                    ? initialDealsById[item.deal_id]
+                    ? dealsById[item.deal_id]
                     : undefined;
-                  const name = getItemName(item, initialDealsById);
-                  const weightG = getItemWeightG(item, initialDealsById);
-                  const unitPrice = getItemUnitPrice(item, initialDealsById);
-                  const lineTotal = unitPrice * item.packages_count;
+                  const name = getItemName(item, dealsById);
+                  const metrics = itemMetricsById.get(item.id);
+                  const weightG = metrics?.effectiveWeightG ?? 0;
+                  const totalRequiredG = metrics?.totalRequiredG ?? 0;
+                  const displayPackagesCount =
+                    metrics?.displayPackagesCount ?? item.packages_count;
+                  const usedInMeals = metrics?.mealUsages ?? [];
+                  const unitPrice = getItemUnitPrice(item, dealsById);
+                  const lineTotal = unitPrice * displayPackagesCount;
                   const isPending = Boolean(pendingItemIds[item.id]);
                   const isDimmed = item.is_bought || item.already_at_home;
 
-                  const itemKey = item.deal_id
-                    ? `deal:${item.deal_id}`
-                    : item.staple_id
-                      ? `staple:${item.staple_id}`
-                      : null;
-                  const usedInMeals = itemKey
-                    ? (mealsByItemKey.get(itemKey) ?? [])
-                    : [];
+                  const packageBreakdown =
+                    totalRequiredG > 0 && weightG > 0
+                      ? `${displayPackagesCount} ${dict.shopping.packagesUnit} • ${dict.shopping.totalNeededPrefix} ${totalRequiredG} g (${dict.shopping.onePackageLabel} = ${weightG} g)`
+                      : weightG > 0
+                        ? `${displayPackagesCount}× ${weightG} g`
+                        : `${displayPackagesCount} ${dict.shopping.packagesUnit}`;
 
                   return (
                     <Card
@@ -546,7 +659,8 @@ export function ShoppingShell({
                             <p
                               className={cn(
                                 "text-sm font-semibold leading-snug text-foreground",
-                                item.is_bought && "line-through text-muted-foreground"
+                                item.is_bought &&
+                                  "line-through text-muted-foreground"
                               )}
                             >
                               {name}
@@ -557,8 +671,7 @@ export function ShoppingShell({
                                 variant="secondary"
                                 className="font-mono px-2 py-0 text-[10px]"
                               >
-                                {item.packages_count}×{" "}
-                                {weightG ? `${weightG} g` : dict.shopping.packagesUnit}
+                                {packageBreakdown}
                               </Badge>
 
                               {linkedDeal ? (
@@ -595,7 +708,7 @@ export function ShoppingShell({
                             >
                               {formatPln(lineTotal)} {dict.shopping.currency}
                             </p>
-                            {item.packages_count > 1 && (
+                            {displayPackagesCount > 1 && (
                               <p className="text-[10px] tabular-nums text-muted-foreground">
                                 {formatPln(unitPrice)} {dict.shopping.currency}{" "}
                                 {dict.shopping.perPackageLabel}

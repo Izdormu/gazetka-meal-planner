@@ -17,6 +17,7 @@ import {
   ReceiptText,
   RefreshCw,
   ShoppingBasket,
+  Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,7 @@ interface PlanViewerProps {
     updatedBundle: SavedPlanBundle,
     newDeals?: DealSummary[]
   ) => void;
+  onPlanDeleted: (planId: string) => void;
   onStartNewPlan: () => void;
 }
 
@@ -69,6 +71,7 @@ export function PlanViewer({
   dealsById,
   onSelectPlan,
   onPlanUpdated,
+  onPlanDeleted,
   onStartNewPlan,
 }: PlanViewerProps) {
   const activeBundle =
@@ -80,6 +83,8 @@ export function PlanViewer({
   );
   const [swappingMealId, setSwappingMealId] = useState<string | null>(null);
   const [copyingMealId, setCopyingMealId] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
+  const [isDeletingPlan, setIsDeletingPlan] = useState<boolean>(false);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -245,10 +250,44 @@ export function PlanViewer({
     }
   }
 
+  async function handleDeletePlan() {
+    setActionFeedback(null);
+    setIsDeletingPlan(true);
+
+    try {
+      const response = await fetch(`/api/meal-plans/${plan.id}`, {
+        method: "DELETE",
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        deletedId?: string;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.deletedId) {
+        setActionFeedback({
+          type: "error",
+          message: payload?.error || dict.planView.deletePlanFailed,
+        });
+        return;
+      }
+
+      setConfirmingDelete(false);
+      onPlanDeleted(plan.id);
+    } catch {
+      setActionFeedback({
+        type: "error",
+        message: dict.planView.deletePlanFailed,
+      });
+    } finally {
+      setIsDeletingPlan(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Header + New Plan button */}
-      <div className="flex items-start justify-between gap-3">
+      {/* Header + New Plan / Delete Plan buttons */}
+      <div className="flex items-start justify-between gap-2">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Badge variant="accent">{dict.modes[normalizedMode].label}</Badge>
@@ -261,17 +300,80 @@ export function PlanViewer({
           </h1>
         </div>
 
-        <Button
-          id="plan-new-plan-button"
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onStartNewPlan}
-        >
-          <Plus className="h-4 w-4" />
-          <span>{dict.planView.newPlanCta}</span>
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            id="plan-delete-plan-button"
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={dict.planView.deletePlanCta}
+            title={dict.planView.deletePlanCta}
+            disabled={isDeletingPlan}
+            onClick={() => {
+              setConfirmingDelete((prev) => !prev);
+              setActionFeedback(null);
+            }}
+            className="h-9 w-9 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+          <Button
+            id="plan-new-plan-button"
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onStartNewPlan}
+          >
+            <Plus className="h-4 w-4" />
+            <span>{dict.planView.newPlanCta}</span>
+          </Button>
+        </div>
       </div>
+
+      {/* Inline Delete Plan Confirmation */}
+      {confirmingDelete && (
+        <div
+          role="alert"
+          className="space-y-2.5 rounded-2xl border border-destructive/35 bg-destructive/10 p-3.5 text-xs text-destructive"
+        >
+          <p className="font-semibold leading-relaxed">
+            {dict.planView.deletePlanConfirmTitle}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              id="plan-confirm-delete-button"
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isDeletingPlan}
+              onClick={handleDeletePlan}
+              className="h-8 text-xs"
+            >
+              {isDeletingPlan ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {isDeletingPlan
+                  ? dict.planView.deletingPlanCta
+                  : dict.planView.deletePlanConfirmCta}
+              </span>
+            </Button>
+            <Button
+              id="plan-cancel-delete-button"
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isDeletingPlan}
+              onClick={() => setConfirmingDelete(false)}
+              className="h-8 text-xs"
+            >
+              {dict.planView.deletePlanCancelCta}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* Plan switcher */}
       {plans.length > 1 && (
@@ -290,6 +392,7 @@ export function PlanViewer({
                   onClick={() => {
                     onSelectPlan(entry.plan.id);
                     setSelectedDay(1);
+                    setConfirmingDelete(false);
                     setActionFeedback(null);
                   }}
                   className={cn(
@@ -612,7 +715,7 @@ export function PlanViewer({
                         <span>
                           {isCopying
                             ? dict.planView.cookingTwoDaysCta
-                            : dict.planView.cookTwoDaysCta}
+                            : `${dict.planView.cookTwoDaysCta} ${dict.planView.dayPrefix} ${meal.day_number + 1}`}
                         </span>
                       </Button>
                     )}

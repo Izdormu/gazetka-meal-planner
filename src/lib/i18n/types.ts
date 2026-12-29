@@ -117,6 +117,12 @@ export interface Dictionary {
     swapFailed: string;
     swapTimeout: string;
     cookTwoDaysFailed: string;
+    deletePlanCta: string;
+    deletingPlanCta: string;
+    deletePlanConfirmTitle: string;
+    deletePlanConfirmCta: string;
+    deletePlanCancelCta: string;
+    deletePlanFailed: string;
     disclaimer: string;
     macroLabels: {
       kcal: string;
@@ -159,6 +165,8 @@ export interface Dictionary {
     usedInMealsLabel: string;
     packagesUnit: string;
     perPackageLabel: string;
+    totalNeededPrefix: string;
+    onePackageLabel: string;
     currency: string;
     wholePackagesNote: string;
     alreadyAtHomeLabel: string;

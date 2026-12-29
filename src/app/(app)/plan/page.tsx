@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { PlanShell } from "@/components/plan/plan-shell";
 import { getDictionary } from "@/lib/i18n";
 import { loadUserPlansAndDeals } from "@/lib/plans/load-user-plans";
+import { SELECTED_PLAN_COOKIE_NAME } from "@/lib/selected-plan";
 import { createClient } from "@/lib/supabase/server";
 import type { StoreSlug, UserProfileRow } from "@/types/database";
 import type {
@@ -32,6 +34,11 @@ async function PlanContent() {
   const activeFlyerCounts: ActiveFlyerCounts = { biedronka: 0, lidl: 0 };
   let initialPlans: SavedPlanBundle[] = [];
   let initialDealsById: Record<string, DealSummary> = {};
+
+  const cookieStore = await cookies();
+  const initialSelectedPlanId = cookieStore.get(
+    SELECTED_PLAN_COOKIE_NAME
+  )?.value;
 
   const supabase = await createClient();
   if (supabase) {
@@ -80,6 +87,7 @@ async function PlanContent() {
       activeFlyerCounts={activeFlyerCounts}
       initialPlans={initialPlans}
       initialDealsById={initialDealsById}
+      initialSelectedPlanId={initialSelectedPlanId}
     />
   );
 }
