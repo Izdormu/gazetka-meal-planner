@@ -14,12 +14,13 @@ import {
 import { requireAdminUser } from "@/lib/auth/admin";
 import { getWarsawTodayIso, listManagedFlyers } from "@/lib/flyers/lifecycle";
 import { getDictionary } from "@/lib/i18n";
+import { getServerLocale } from "@/lib/i18n/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const dict = getDictionary("pl");
+const defaultDict = getDictionary("pl");
 
 export const metadata: Metadata = {
-  title: dict.adminFlyers.pageTitle,
+  title: defaultDict.adminFlyers.pageTitle,
 };
 
 function addDaysIso(isoDate: string, days: number): string {
@@ -29,7 +30,11 @@ function addDaysIso(isoDate: string, days: number): string {
 }
 
 async function AdminFlyersGate() {
-  const auth = await requireAdminUser();
+  const [auth, locale] = await Promise.all([
+    requireAdminUser(),
+    getServerLocale(),
+  ]);
+  const dict = getDictionary(locale);
 
   if (auth.status === "unauthenticated") {
     redirect("/login?next=/admin/flyers");

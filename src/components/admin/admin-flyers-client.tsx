@@ -5,18 +5,22 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   CalendarRange,
+  Check,
   CheckCircle2,
   FileText,
   Image as ImageIcon,
   Link2,
   Loader2,
+  Pencil,
   Plus,
   Send,
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { AdminNavTabs } from "@/components/admin/admin-nav-tabs";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,13 +41,11 @@ import {
   validateFlyerFiles,
   validateWholePdfFile,
 } from "@/lib/flyer-upload";
-import { getDictionary } from "@/lib/i18n";
+import type { Dictionary } from "@/lib/i18n/types";
 import { type ParsedDeal, PublishFlyerRequestSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { FlyerRow, StoreSlug } from "@/types/database";
-
-const dict = getDictionary("pl");
 
 type ImportMode = "pdfFile" | "pdfUrl" | "images";
 
@@ -139,7 +141,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function fileErrorMessage(code: FlyerFileValidationErrorCode): string {
+function fileErrorMessage(
+  code: FlyerFileValidationErrorCode,
+  dict: Dictionary
+): string {
   switch (code) {
     case "too_few":
       return dict.adminFlyers.errors.tooFewFiles;
@@ -162,6 +167,7 @@ export function AdminFlyersClient({
   initialFlyers,
 }: AdminFlyersClientProps) {
   const router = useRouter();
+  const { dict } = useLocale();
   const rowCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
@@ -177,6 +183,13 @@ export function AdminFlyersClient({
   const [flyers, setFlyers] = useState<ManagedFlyerSummary[]>(initialFlyers);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingFlyerId, setDeletingFlyerId] = useState<string | null>(null);
+  const [editingFlyerId, setEditingFlyerId] = useState<string | null>(null);
+  const [editValidFrom, setEditValidFrom] = useState("");
+  const [editValidTo, setEditValidTo] = useState("");
+  const [savingDatesFlyerId, setSavingDatesFlyerId] = useState<string | null>(
+    null
+  );
+  const [editDatesError, setEditDatesError] = useState<string | null>(null);
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [isCleaningExpired, setIsCleaningExpired] = useState(false);
   const [listNotice, setListNotice] = useState<string | null>(null);
@@ -229,7 +242,7 @@ export function AdminFlyersClient({
     const merged = [...files, ...selected];
     const validation = validateFlyerFiles(merged);
     if (!validation.ok) {
-      setErrorMessage(fileErrorMessage(validation.code));
+      setErrorMessage(fileErrorMessage(validation.code, dict));
       event.target.value = "";
       return;
     }
@@ -367,12 +380,30 @@ export function AdminFlyersClient({
           body: JSON.stringify({ store, storagePath }),
         });
 
-        const payload = (await response.json().catch(() => null)) as {
-          deals?: ParsedDeal[];
-          error?: string;
-        } | null;
+        const contentType = response.headers.get("content-type") ?? "";
+        const isJson = contentType.includes("application/json");
+        const payload = isJson
+          ? ((await response.json().catch(() => null)) as {
+              deals?: ParsedDeal[];
+              error?: string;
+            } | null)
+          : null;
+
+        if (response.status === 504 || response.status === 408) {
+          setErrorMessage(dict.adminFlyers.errors.parseTimeout);
+          return;
+        }
 
         if (!response.ok || !payload?.deals) {
+          if (
+            !response.ok &&
+            !payload?.error &&
+            response.status >= 500 &&
+            !isJson
+          ) {
+            setErrorMessage(dict.adminFlyers.errors.parseTimeout);
+            return;
+          }
           setErrorMessage(
             payload?.error || dict.adminFlyers.errors.parseFailed
           );
@@ -410,12 +441,30 @@ export function AdminFlyersClient({
           body: JSON.stringify({ store, pdfUrl: trimmedUrl }),
         });
 
-        const payload = (await response.json().catch(() => null)) as {
-          deals?: ParsedDeal[];
-          error?: string;
-        } | null;
+        const contentType = response.headers.get("content-type") ?? "";
+        const isJson = contentType.includes("application/json");
+        const payload = isJson
+          ? ((await response.json().catch(() => null)) as {
+              deals?: ParsedDeal[];
+              error?: string;
+            } | null)
+          : null;
+
+        if (response.status === 504 || response.status === 408) {
+          setErrorMessage(dict.adminFlyers.errors.parseTimeout);
+          return;
+        }
 
         if (!response.ok || !payload?.deals) {
+          if (
+            !response.ok &&
+            !payload?.error &&
+            response.status >= 500 &&
+            !isJson
+          ) {
+            setErrorMessage(dict.adminFlyers.errors.parseTimeout);
+            return;
+          }
           setErrorMessage(
             payload?.error || dict.adminFlyers.errors.parseFailed
           );
@@ -434,7 +483,7 @@ export function AdminFlyersClient({
     // Fallback: small images upload
     const validation = validateFlyerFiles(files);
     if (!validation.ok) {
-      setErrorMessage(fileErrorMessage(validation.code));
+      setErrorMessage(fileErrorMessage(validation.code, dict));
       return;
     }
 
@@ -451,12 +500,30 @@ export function AdminFlyersClient({
         body: formData,
       });
 
-      const payload = (await response.json().catch(() => null)) as {
-        deals?: ParsedDeal[];
-        error?: string;
-      } | null;
+      const contentType = response.headers.get("content-type") ?? "";
+      const isJson = contentType.includes("application/json");
+      const payload = isJson
+        ? ((await response.json().catch(() => null)) as {
+            deals?: ParsedDeal[];
+            error?: string;
+          } | null)
+        : null;
+
+      if (response.status === 504 || response.status === 408) {
+        setErrorMessage(dict.adminFlyers.errors.parseTimeout);
+        return;
+      }
 
       if (!response.ok || !payload?.deals) {
+        if (
+          !response.ok &&
+          !payload?.error &&
+          response.status >= 500 &&
+          !isJson
+        ) {
+          setErrorMessage(dict.adminFlyers.errors.parseTimeout);
+          return;
+        }
         setErrorMessage(payload?.error || dict.adminFlyers.errors.parseFailed);
         return;
       }
@@ -599,6 +666,85 @@ export function AdminFlyersClient({
       setErrorMessage(dict.adminFlyers.list.deleteFailed);
     } finally {
       setDeletingFlyerId(null);
+    }
+  }
+
+  function startEditingFlyerDates(flyer: ManagedFlyerSummary) {
+    setConfirmDeleteId(null);
+    setEditDatesError(null);
+    setListNotice(null);
+    setEditingFlyerId(flyer.id);
+    setEditValidFrom(flyer.valid_from);
+    setEditValidTo(flyer.valid_to);
+  }
+
+  function applyEditDatePreset(preset: "monWed" | "thuSat" | "monSat") {
+    const range = computeDateRangePreset(todayIso, preset);
+    setEditValidFrom(range.from);
+    setEditValidTo(range.to);
+    setEditDatesError(null);
+  }
+
+  async function handleSaveFlyerDates(flyerId: string) {
+    setEditDatesError(null);
+    setErrorMessage(null);
+    setListNotice(null);
+
+    if (!editValidFrom || !editValidTo || editValidTo < editValidFrom) {
+      setEditDatesError(dict.adminFlyers.errors.invalidDateRange);
+      return;
+    }
+
+    setSavingDatesFlyerId(flyerId);
+    try {
+      const response = await fetch(`/api/flyers/${flyerId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          valid_from: editValidFrom,
+          valid_to: editValidTo,
+        }),
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        flyer?: {
+          id: string;
+          valid_from: string;
+          valid_to: string;
+          is_expired: boolean;
+        };
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.flyer) {
+        setEditDatesError(
+          payload?.error || dict.adminFlyers.list.updateDatesFailed
+        );
+        return;
+      }
+
+      const updated = payload.flyer;
+      setFlyers((prev) =>
+        prev
+          .map((item) =>
+            item.id === updated.id
+              ? {
+                  ...item,
+                  valid_from: updated.valid_from,
+                  valid_to: updated.valid_to,
+                  is_expired: updated.is_expired,
+                }
+              : item
+          )
+          .sort((a, b) => b.valid_to.localeCompare(a.valid_to))
+      );
+
+      setEditingFlyerId(null);
+      setListNotice(dict.adminFlyers.list.datesUpdatedSuccess);
+      router.refresh();
+    } catch {
+      setEditDatesError(dict.adminFlyers.list.updateDatesFailed);
+    } finally {
+      setSavingDatesFlyerId(null);
     }
   }
 
@@ -1581,100 +1727,238 @@ export function AdminFlyersClient({
               {flyers.map((flyer) => {
                 const isConfirming = confirmDeleteId === flyer.id;
                 const isDeleting = deletingFlyerId === flyer.id;
+                const isEditingDates = editingFlyerId === flyer.id;
+                const isSavingDates = savingDatesFlyerId === flyer.id;
 
                 return (
-                  <li
-                    key={flyer.id}
-                    className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                          <span
-                            className={cn(
-                              "h-2 w-2 rounded-full",
-                              flyer.store === "biedronka"
-                                ? "bg-[#E1251B]"
-                                : "bg-[#0050AA]"
-                            )}
-                          />
-                          {dict.stores[flyer.store]}
-                        </span>
+                  <li key={flyer.id} className="space-y-3 p-3.5">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                            <span
+                              className={cn(
+                                "h-2 w-2 rounded-full",
+                                flyer.store === "biedronka"
+                                  ? "bg-[#E1251B]"
+                                  : "bg-[#0050AA]"
+                              )}
+                            />
+                            {dict.stores[flyer.store]}
+                          </span>
 
-                        {flyer.is_expired ? (
-                          <Badge variant="savings">
-                            {dict.adminFlyers.list.statusExpired}
-                          </Badge>
+                          {flyer.is_expired ? (
+                            <Badge variant="savings">
+                              {dict.adminFlyers.list.statusExpired}
+                            </Badge>
+                          ) : (
+                            <Badge variant="accent">
+                              {dict.adminFlyers.list.statusActive}
+                            </Badge>
+                          )}
+
+                          {flyer.status === "archived" && (
+                            <Badge variant="secondary">
+                              {dict.adminFlyers.list.statusArchived}
+                            </Badge>
+                          )}
+
+                          {flyer.status === "draft" && (
+                            <Badge variant="outline">
+                              {dict.adminFlyers.list.statusDraft}
+                            </Badge>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span className="font-mono tabular-nums">
+                            {flyer.valid_from} – {flyer.valid_to}
+                          </span>
+                          <span>·</span>
+                          <span className="font-mono tabular-nums">
+                            {flyer.deals_count}{" "}
+                            {dict.adminFlyers.list.dealsCountSuffix}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        {isConfirming ? (
+                          <>
+                            <Button
+                              id={`admin-confirm-delete-${flyer.id}`}
+                              type="button"
+                              variant="destructive"
+                              size="sm"
+                              disabled={isDeleting}
+                              onClick={() => handleDeleteFlyer(flyer.id)}
+                            >
+                              {isDeleting
+                                ? dict.adminFlyers.list.deletingCta
+                                : dict.adminFlyers.list.confirmDeleteCta}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isDeleting}
+                              onClick={() => setConfirmDeleteId(null)}
+                            >
+                              {dict.adminFlyers.list.cancelCta}
+                            </Button>
+                          </>
                         ) : (
-                          <Badge variant="accent">
-                            {dict.adminFlyers.list.statusActive}
-                          </Badge>
+                          <>
+                            <Button
+                              id={`admin-edit-dates-${flyer.id}`}
+                              type="button"
+                              variant={isEditingDates ? "secondary" : "outline"}
+                              size="sm"
+                              disabled={
+                                isDeleting || isCleaningExpired || isSavingDates
+                              }
+                              onClick={() =>
+                                isEditingDates
+                                  ? setEditingFlyerId(null)
+                                  : startEditingFlyerDates(flyer)
+                              }
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span>{dict.adminFlyers.list.editDatesCta}</span>
+                            </Button>
+                            <Button
+                              id={`admin-delete-flyer-${flyer.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={
+                                isDeleting || isCleaningExpired || isSavingDates
+                              }
+                              onClick={() => {
+                                setEditingFlyerId(null);
+                                setEditDatesError(null);
+                                setConfirmDeleteId(flyer.id);
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>{dict.adminFlyers.list.deleteCta}</span>
+                            </Button>
+                          </>
                         )}
-
-                        {flyer.status === "archived" && (
-                          <Badge variant="secondary">
-                            {dict.adminFlyers.list.statusArchived}
-                          </Badge>
-                        )}
-
-                        {flyer.status === "draft" && (
-                          <Badge variant="outline">
-                            {dict.adminFlyers.list.statusDraft}
-                          </Badge>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span className="font-mono tabular-nums">
-                          {flyer.valid_from} – {flyer.valid_to}
-                        </span>
-                        <span>·</span>
-                        <span className="font-mono tabular-nums">
-                          {flyer.deals_count}{" "}
-                          {dict.adminFlyers.list.dealsCountSuffix}
-                        </span>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      {isConfirming ? (
-                        <>
-                          <Button
-                            id={`admin-confirm-delete-${flyer.id}`}
-                            type="button"
-                            variant="destructive"
-                            size="sm"
-                            disabled={isDeleting}
-                            onClick={() => handleDeleteFlyer(flyer.id)}
+                    {isEditingDates && (
+                      <div className="space-y-3 rounded-xl border border-primary/25 bg-secondary/45 p-3">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor={`flyer-edit-from-${flyer.id}`}
+                              className="text-xs"
+                            >
+                              {dict.adminFlyers.list.validFromShort}
+                            </Label>
+                            <Input
+                              id={`flyer-edit-from-${flyer.id}`}
+                              type="date"
+                              value={editValidFrom}
+                              disabled={isSavingDates}
+                              onChange={(e) => {
+                                setEditValidFrom(e.target.value);
+                                setEditDatesError(null);
+                              }}
+                              className="h-9 bg-card text-xs"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label
+                              htmlFor={`flyer-edit-to-${flyer.id}`}
+                              className="text-xs"
+                            >
+                              {dict.adminFlyers.list.validToShort}
+                            </Label>
+                            <Input
+                              id={`flyer-edit-to-${flyer.id}`}
+                              type="date"
+                              value={editValidTo}
+                              disabled={isSavingDates}
+                              onChange={(e) => {
+                                setEditValidTo(e.target.value);
+                                setEditDatesError(null);
+                              }}
+                              className="h-9 bg-card text-xs"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                ["monWed", dict.adminFlyers.datePresets.monWed],
+                                ["thuSat", dict.adminFlyers.datePresets.thuSat],
+                                ["monSat", dict.adminFlyers.datePresets.monSat],
+                              ] as const
+                            ).map(([preset, label]) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                disabled={isSavingDates}
+                                onClick={() => applyEditDatePreset(preset)}
+                                className="rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer disabled:opacity-60"
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <Button
+                              id={`admin-save-dates-${flyer.id}`}
+                              type="button"
+                              size="sm"
+                              disabled={isSavingDates}
+                              onClick={() => void handleSaveFlyerDates(flyer.id)}
+                            >
+                              {isSavingDates ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Check className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {isSavingDates
+                                  ? dict.adminFlyers.list.savingDatesCta
+                                  : dict.adminFlyers.list.saveDatesCta}
+                              </span>
+                            </Button>
+                            <Button
+                              id={`admin-cancel-dates-${flyer.id}`}
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={isSavingDates}
+                              onClick={() => {
+                                setEditingFlyerId(null);
+                                setEditDatesError(null);
+                              }}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              <span>{dict.adminFlyers.list.cancelCta}</span>
+                            </Button>
+                          </div>
+                        </div>
+
+                        {editDatesError && (
+                          <p
+                            role="alert"
+                            className="flex items-center gap-1.5 text-xs font-medium text-destructive"
                           >
-                            {isDeleting
-                              ? dict.adminFlyers.list.deletingCta
-                              : dict.adminFlyers.list.confirmDeleteCta}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={isDeleting}
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            {dict.adminFlyers.list.cancelCta}
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          id={`admin-delete-flyer-${flyer.id}`}
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={isDeleting || isCleaningExpired}
-                          onClick={() => setConfirmDeleteId(flyer.id)}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>{dict.adminFlyers.list.deleteCta}</span>
-                        </Button>
-                      )}
-                    </div>
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{editDatesError}</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}

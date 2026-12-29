@@ -16,13 +16,13 @@ import {
   type RemotePdfFetchErrorCode,
 } from "@/lib/flyers/pdf-fetch";
 import { getDictionary } from "@/lib/i18n";
+import { getServerLocale } from "@/lib/i18n/server";
+import type { Dictionary } from "@/lib/i18n/types";
 import { ParsedFlyerResponseSchema, StoreSlugSchema } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { StoreSlug } from "@/types/database";
 
 export const maxDuration = 60;
-
-const dict = getDictionary("pl");
 
 const ParseJsonRequestSchema = z.union([
   z.object({
@@ -96,7 +96,10 @@ function buildFlyerPrompt(store: StoreSlug, isPdf: boolean): string {
   ].join("\n");
 }
 
-function mapRemotePdfError(code: RemotePdfFetchErrorCode): string {
+function mapRemotePdfError(
+  code: RemotePdfFetchErrorCode,
+  dict: Dictionary
+): string {
   switch (code) {
     case "invalid_url":
       return dict.adminFlyers.errors.invalidPdfUrl;
@@ -113,6 +116,34 @@ function mapRemotePdfError(code: RemotePdfFetchErrorCode): string {
   }
 }
 
+function classifyParseError(
+  err: unknown,
+  dict: Dictionary
+): { status: number; message: string } {
+  const message = err instanceof Error ? err.message : String(err);
+  const statusCode =
+    err && typeof err === "object" && "status" in err
+      ? Number((err as { status?: unknown }).status)
+      : Number.NaN;
+
+  if (
+    statusCode === 503 ||
+    statusCode === 429 ||
+    /\b503\b|\b429\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(message)
+  ) {
+    return { status: 503, message: dict.adminFlyers.errors.aiOverloaded };
+  }
+
+  if (
+    (err instanceof Error && err.name === "AbortError") ||
+    /aborted|timed out|timeout/i.test(message)
+  ) {
+    return { status: 504, message: dict.adminFlyers.errors.parseTimeout };
+  }
+
+  return { status: 500, message: dict.adminFlyers.errors.parseFailed };
+}
+
 function validateAndRespondDeals(rawText: string | undefined) {
   const trimmed = rawText?.trim();
   if (!trimmed) {
@@ -122,9 +153,14 @@ function validateAndRespondDeals(rawText: string | undefined) {
     );
   }
 
+  const cleaned = trimmed
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
   let decoded: unknown;
   try {
-    decoded = JSON.parse(trimmed);
+    decoded = JSON.parse(cleaned);
   } catch {
     return NextResponse.json(
       { error: "Gemini returned invalid JSON." },
@@ -171,6 +207,10 @@ async function waitForGeminiFileActive(
 }
 
 export async function POST(request: Request) {
+  const requestStartedAt = Date.now();
+  const locale = await getServerLocale();
+  const dict = getDictionary(locale);
+
   const auth = await requireAdminUser();
   if (auth.status === "unconfigured") {
     return NextResponse.json(
@@ -282,7 +322,10 @@ export async function POST(request: Request) {
         );
         if (!fetched.ok) {
           return NextResponse.json(
-            { error: mapRemotePdfError(fetched.code), code: fetched.code },
+            {
+              error: mapRemotePdfError(fetched.code, dict),
+              code: fetched.code,
+            },
             { status: 400 }
           );
         }
@@ -320,6 +363,9 @@ export async function POST(request: Request) {
             }
           : await waitForGeminiFileActive(ai, uploaded.name);
 
+      const elapsedMs = Date.now() - requestStartedAt;
+      const totalBudgetMs = Math.max(18_000, 55_000 - elapsedMs);
+
       const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType);
       const { response, model } = await generateContentWithFallback(ai, {
         task: "parse_flyer",
@@ -340,9 +386,10 @@ export async function POST(request: Request) {
             thinkingBudget: 0,
           },
         },
-        primaryTimeoutMs: 20_000,
-        fallbackTimeoutMs: 18_000,
-        lastFallbackTimeoutMs: 14_000,
+        primaryTimeoutMs: 25_000,
+        fallbackTimeoutMs: 22_000,
+        lastFallbackTimeoutMs: 22_000,
+        totalBudgetMs,
       });
 
       await logAiUsage({
@@ -355,9 +402,10 @@ export async function POST(request: Request) {
       return validateAndRespondDeals(response.text);
     } catch (err) {
       console.error("[parse-flyer] Gemini PDF extraction failed:", err);
+      const classified = classifyParseError(err, dict);
       return NextResponse.json(
-        { error: dict.adminFlyers.errors.parseFailed },
-        { status: 500 }
+        { error: classified.message },
+        { status: classified.status }
       );
     } finally {
       if (geminiFileName) {
@@ -428,6 +476,9 @@ export async function POST(request: Request) {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
+    const elapsedMs = Date.now() - requestStartedAt;
+    const totalBudgetMs = Math.max(18_000, 55_000 - elapsedMs);
+
     const { response, model } = await generateContentWithFallback(ai, {
       task: "parse_flyer",
       contents: [
@@ -447,9 +498,10 @@ export async function POST(request: Request) {
           thinkingBudget: 0,
         },
       },
-      primaryTimeoutMs: 20_000,
+      primaryTimeoutMs: 22_000,
       fallbackTimeoutMs: 18_000,
-      lastFallbackTimeoutMs: 14_000,
+      lastFallbackTimeoutMs: 18_000,
+      totalBudgetMs,
     });
 
     await logAiUsage({
@@ -462,9 +514,10 @@ export async function POST(request: Request) {
     return validateAndRespondDeals(response.text);
   } catch (err) {
     console.error("[parse-flyer] Gemini extraction failed:", err);
+    const classified = classifyParseError(err, dict);
     return NextResponse.json(
-      { error: dict.adminFlyers.errors.parseFailed },
-      { status: 500 }
+      { error: classified.message },
+      { status: classified.status }
     );
   }
 }

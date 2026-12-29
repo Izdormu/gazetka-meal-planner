@@ -14,6 +14,7 @@ export const MODEL_DAILY_RPD_LIMITS: Record<string, number> = {
   "gemini-helium": 20,
   "gemini-4-hydrogen": 20,
   "gemini-3.8-flash": 20,
+  "gemini-2.5-flash": 20,
   "gemini-3.6-flash": 20,
   "gemini-3-flash-preview": 20,
   "gemini-3.5-flash-lite": 500,
@@ -26,6 +27,7 @@ export const MODEL_DISPLAY_LABELS: Record<string, string> = {
   "gemini-helium": "Gemini Helium",
   "gemini-4-hydrogen": "Gemini 4 Hydrogen",
   "gemini-3.8-flash": "Gemini 3.8 Flash",
+  "gemini-2.5-flash": "Gemini 2.5 Flash",
   "gemini-3.6-flash": "Gemini 3.6 Flash",
   "gemini-3-flash-preview": "Gemini 3 Flash",
   "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
@@ -36,12 +38,17 @@ export const MODEL_DISPLAY_LABELS: Record<string, string> = {
 
 /**
  * Strictly disjoint per-task model cascades (zero overlap across tasks).
- * - parse_flyer:   60 RPD dedicated Vision/PDF pool
- * - generate_plan: 540 RPD dedicated meal-plan pool
- * - swap_meal:     520 RPD fast-swap pool + 14,400 RPD Gemma reserve
+ * - parse_flyer:   80 RPD dedicated Vision/PDF pool (4 models)
+ * - generate_plan: 540 RPD dedicated meal-plan pool (3 models)
+ * - swap_meal:     520 RPD fast-swap pool + 14,400 RPD Gemma reserve (3 models)
  */
 export const TASK_MODEL_CASCADES: Record<AiTask, readonly string[]> = {
-  parse_flyer: ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash"],
+  parse_flyer: [
+    "gemini-helium",
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+  ],
   generate_plan: [
     "gemini-3.6-flash",
     "gemini-3-flash-preview",

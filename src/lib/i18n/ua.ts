@@ -425,6 +425,10 @@ export const uaDictionary: Dictionary = {
       invalidDateRange:
         "Дата завершення акції не може бути раніше дати початку.",
       parseFailed: "Не вдалося розпізнати акції з газетки.",
+      aiOverloaded:
+        "Моделі Gemini тимчасово перевантажені (503). Спробуйте за хвилину або вручну виберіть іншу модель у вкладці «Користувачі та токени».",
+      parseTimeout:
+        "Аналіз PDF перевищив ліміт часу сервера (504). Спробуйте ще раз або завантажте менший фрагмент / фото потрібних сторінок.",
       validationFailed:
         "Перевірте поля: назва, категорія, додатна вага та невід’ємні ціни/макро обов’язкові.",
       publishFailed: "Не вдалося опублікувати газетку в Supabase.",
@@ -438,6 +442,13 @@ export const uaDictionary: Dictionary = {
       statusArchived: "Архівна",
       statusDraft: "Чернетка",
       dealsCountSuffix: "акцій",
+      editDatesCta: "Змінити дати",
+      saveDatesCta: "Зберегти дати",
+      savingDatesCta: "Збереження...",
+      datesUpdatedSuccess: "Дати актуальності газетки оновлено.",
+      updateDatesFailed: "Не вдалося оновити дати газетки.",
+      validFromShort: "Від",
+      validToShort: "До",
       deleteCta: "Видалити",
       deletingCta: "Видалення...",
       confirmDeleteCta: "Підтвердити видалення",

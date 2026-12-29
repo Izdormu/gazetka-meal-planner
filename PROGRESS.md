@@ -21,11 +21,12 @@
 | **#10-cascade** | `70db20f` | Disjoint Task-Specific Model Cascades (`009_ai_task_settings.sql`), PT RPD Tracker & Admin Manual Model Switcher | Done |
 | **#10-limits** | `683d1e0` | Admin-Editable Per-Model Daily RPD Limits (`010_ai_model_limits.sql`, `PATCH /api/admin/ai-model-limits`, inline editor) | Done |
 | **#10-limits-fix** | `2a198c2` | Editable Both Used RPD (PT-day auto-resetting offset) & Daily RPD Limit (`011_ai_model_used_offset.sql`, 2-field editor) | Done |
-| **#10-quotas** | *(pending)* | Unified Rate Limiting (Plans 5/24h + Smart Swap 15/24h), `GET /api/user/quota` & PL/UA `<QuotaBadge />` | Done |
+| **#10-quotas** | `e40221b` | Unified Rate Limiting (Plans 5/24h + Smart Swap 15/24h), `GET /api/user/quota` & PL/UA `<QuotaBadge />` | Done |
+| **#10-flyers-fix** | *(pending)* | Disjoint `gemini-2.5-flash` PDF reserve, smarter fallback timeouts, 503/504 parse errors & inline flyer date editor (`PATCH /api/flyers/[id]`) | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10-quotas)
+## Summary of Latest Steps (#5–#10-flyers-fix)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -108,6 +109,13 @@
 - Added authenticated `GET /api/user/quota` (`Cache-Control: no-store`).
 - Refactored `POST /api/generate-plan` and added Smart Swap enforcement to `POST /api/swap-meal` to return HTTP `429` (`PLAN_QUOTA_EXCEEDED` / `SWAP_QUOTA_EXCEEDED`) with `quota`, and include refreshed `quota` on success responses.
 - Created PL/UA `<QuotaBadge />` (`src/components/quota/quota-badge.tsx`) with `"compact"` variant (on `/plan` wizard & active plan header) and `"card"` variant (on `/profile`), color-coded (green/neutral ≥2, amber=1, red=0, admin unlimited), button disabling at `0`, and instant client updates.
+
+### Крок #10-flyers-fix — Lidl PDF 503/Timeout Fix & Inline Flyer Date Editing
+- **Root cause (Vercel prod logs):** `gemini-3.8-flash` was marked `20/20` in `ai_model_limits`, leaving only `gemini-helium` and `gemini-4-hydrogen` in `parse_flyer`; both returned Google `503 UNAVAILABLE` spikes (`16:30`/`16:34 UTC`) and hit premature `14s`/`20s` abort timeouts on the multi-page Lidl PDF (`16:33 UTC`).
+- Added `gemini-2.5-flash` (20 RPD) as the 4th strictly disjoint Vision/PDF reserve model in `TASK_MODEL_CASCADES.parse_flyer` (`src/lib/ai/models.ts`, 10 unique models total).
+- Improved `generateContentWithFallback()` (`src/lib/ai/gemini.ts`) so the final candidate gets `Math.min(Math.max(desiredTimeoutMs, 26_000), remainingBudgetMs)` instead of aborting early at 14s when budget remains.
+- Hardened `POST /api/parse-flyer` with `getServerLocale()` localization, elapsed-time budget subtraction (`55_000 - elapsed`), PDF timeouts (`25s / 22s / 22s`), markdown code-fence stripping, and explicit HTTP `503` (`aiOverloaded`) / `504` (`parseTimeout`) classification.
+- Added `UpdateFlyerDatesSchema` (`src/lib/schemas.ts`), admin-guarded `PATCH /api/flyers/[id]`, PL/UA copy (`types.ts`, `pl.ts`, `ua.ts`), localized `AdminFlyersGate` + `useLocale()` in `admin-flyers-client.tsx`, and an inline **"Zmień daty" / "Змінити дати"** editor (2 date inputs + `Pon–Śr`/`Czw–Sob`/`Pon–Sob` presets + Save/Cancel) on every flyer row.
 
 ---
 

@@ -79,6 +79,16 @@ export const PublishFlyerRequestSchema = z
     path: ["valid_to"],
   });
 
+export const UpdateFlyerDatesSchema = z
+  .object({
+    valid_from: IsoDateStringSchema,
+    valid_to: IsoDateStringSchema,
+  })
+  .refine((data) => data.valid_to >= data.valid_from, {
+    message: "valid_to must be on or after valid_from.",
+    path: ["valid_to"],
+  });
+
 export const RecipeStepSchema = z.object({
   step_number: z.number().int().positive(),
   instruction: z.string().trim().min(1),
@@ -229,6 +239,7 @@ export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;
 export type ParsedDeal = z.infer<typeof ParsedDealSchema>;
 export type ParsedFlyerResponse = z.infer<typeof ParsedFlyerResponseSchema>;
 export type PublishFlyerRequest = z.infer<typeof PublishFlyerRequestSchema>;
+export type UpdateFlyerDatesInput = z.infer<typeof UpdateFlyerDatesSchema>;
 export type GeneratePlanRequest = z.infer<typeof GeneratePlanRequestSchema>;
 export type GeneratedPlanOutput = z.infer<typeof GeneratedPlanOutputSchema>;
 export type GeneratedMeal = z.infer<typeof GeneratedMealSchema>;

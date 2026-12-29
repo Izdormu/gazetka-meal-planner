@@ -431,6 +431,10 @@ export const plDictionary: Dictionary = {
       invalidDateRange:
         "Data zakończenia promocji nie może być wcześniejsza niż data rozpoczęcia.",
       parseFailed: "Nie udało się odczytać promocji z gazetki.",
+      aiOverloaded:
+        "Modele Gemini są chwilowo przeciążone (503). Spróbuj ponownie za chwilę lub ręcznie wybierz inny model w zakładce „Użytkownicy i tokeny”.",
+      parseTimeout:
+        "Analiza pliku PDF przekroczyła limit czasu serwera (504). Spróbuj ponownie lub wgraj mniejszy fragment / zdjęcia wybranych stron.",
       validationFailed:
         "Sprawdź zaznaczone pola: nazwa, kategoria, dodatnia waga i nieujemne ceny/makro są wymagane.",
       publishFailed: "Nie udało się opublikować gazetki do bazy Supabase.",
@@ -444,6 +448,13 @@ export const plDictionary: Dictionary = {
       statusArchived: "Zarchiwizowana",
       statusDraft: "Szkic",
       dealsCountSuffix: "promocji",
+      editDatesCta: "Zmień daty",
+      saveDatesCta: "Zapisz daty",
+      savingDatesCta: "Zapisywanie...",
+      datesUpdatedSuccess: "Zaktualizowano daty obowiązywania gazetki.",
+      updateDatesFailed: "Nie udało się zaktualizować dat gazetki.",
+      validFromShort: "Od",
+      validToShort: "Do",
       deleteCta: "Usuń",
       deletingCta: "Usuwanie...",
       confirmDeleteCta: "Potwierdź usunięcie",

@@ -316,15 +316,19 @@ export async function generateContentWithFallback(
     }
 
     const model = modelsToTry[i];
+    const remainingModels = modelsToTry.length - i;
     const desiredTimeoutMs =
       modelsToTry.length >= 4
         ? (fourPlusBudgets[i] ?? 11_000)
         : i === 0
           ? standardBudgets[0]
-          : i === modelsToTry.length - 1
+          : remainingModels === 1
             ? standardBudgets[2]
             : standardBudgets[1];
-    const timeoutMs = Math.min(desiredTimeoutMs, remainingBudgetMs);
+    const timeoutMs =
+      remainingModels === 1
+        ? Math.min(Math.max(desiredTimeoutMs, 26_000), remainingBudgetMs)
+        : Math.min(desiredTimeoutMs, remainingBudgetMs);
 
     const controller = new AbortController();
     const timer = setTimeout(() => {

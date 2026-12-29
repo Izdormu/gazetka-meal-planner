@@ -1,33 +1,126 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminUser } from "@/lib/auth/admin";
-import { deleteOrArchiveFlyer } from "@/lib/flyers/lifecycle";
+import {
+  deleteOrArchiveFlyer,
+  getWarsawTodayIso,
+} from "@/lib/flyers/lifecycle";
+import { UpdateFlyerDatesSchema } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const FlyerIdSchema = z.string().uuid();
+
+function authFailureResponse(
+  status: "unconfigured" | "unauthenticated" | "forbidden"
+) {
+  if (status === "unconfigured") {
+    return NextResponse.json(
+      { error: "Supabase environment variables are not configured." },
+      { status: 503 }
+    );
+  }
+  if (status === "unauthenticated") {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401 }
+    );
+  }
+  return NextResponse.json(
+    { error: "Forbidden: admin access required." },
+    { status: 403 }
+  );
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireAdminUser();
+  if (auth.status !== "authorized") {
+    return authFailureResponse(auth.status);
+  }
+
+  const { id } = await context.params;
+  const parsedId = FlyerIdSchema.safeParse(id);
+  if (!parsedId.success) {
+    return NextResponse.json(
+      { error: "Invalid flyer ID. Expected a valid UUID." },
+      { status: 400 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON payload." },
+      { status: 400 }
+    );
+  }
+
+  const parsedDates = UpdateFlyerDatesSchema.safeParse(body);
+  if (!parsedDates.success) {
+    return NextResponse.json(
+      {
+        error: "Invalid valid_from / valid_to dates.",
+        issues: parsedDates.error.flatten(),
+      },
+      { status: 400 }
+    );
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return NextResponse.json(
+      { error: "SUPABASE_SERVICE_ROLE_KEY is not configured." },
+      { status: 503 }
+    );
+  }
+
+  const { data: updated, error: updateError } = await admin
+    .from("flyers")
+    .update({
+      valid_from: parsedDates.data.valid_from,
+      valid_to: parsedDates.data.valid_to,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", parsedId.data)
+    .select("id, store, valid_from, valid_to, status, created_at")
+    .maybeSingle();
+
+  if (updateError) {
+    console.error("[flyers/patch] Failed to update flyer dates:", updateError);
+    return NextResponse.json(
+      { error: "Failed to update flyer dates." },
+      { status: 500 }
+    );
+  }
+
+  if (!updated) {
+    return NextResponse.json({ error: "Flyer not found." }, { status: 404 });
+  }
+
+  const todayIso = getWarsawTodayIso();
+  return NextResponse.json(
+    {
+      ok: true,
+      flyer: {
+        ...updated,
+        is_expired: updated.valid_to < todayIso,
+      },
+    },
+    { status: 200 }
+  );
+}
 
 export async function DELETE(
   _request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const auth = await requireAdminUser();
-  if (auth.status === "unconfigured") {
-    return NextResponse.json(
-      { error: "Supabase environment variables are not configured." },
-      { status: 503 }
-    );
-  }
-  if (auth.status === "unauthenticated") {
-    return NextResponse.json(
-      { error: "Authentication required." },
-      { status: 401 }
-    );
-  }
-  if (auth.status === "forbidden") {
-    return NextResponse.json(
-      { error: "Forbidden: admin access required." },
-      { status: 403 }
-    );
+  if (auth.status !== "authorized") {
+    return authFailureResponse(auth.status);
   }
 
   const { id } = await context.params;

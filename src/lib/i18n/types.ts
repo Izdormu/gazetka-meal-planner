@@ -326,6 +326,8 @@ export interface Dictionary {
       uploadStorageFailed: string;
       invalidDateRange: string;
       parseFailed: string;
+      aiOverloaded: string;
+      parseTimeout: string;
       validationFailed: string;
       publishFailed: string;
     };
@@ -338,6 +340,13 @@ export interface Dictionary {
       statusArchived: string;
       statusDraft: string;
       dealsCountSuffix: string;
+      editDatesCta: string;
+      saveDatesCta: string;
+      savingDatesCta: string;
+      datesUpdatedSuccess: string;
+      updateDatesFailed: string;
+      validFromShort: string;
+      validToShort: string;
       deleteCta: string;
       deletingCta: string;
       confirmDeleteCta: string;
