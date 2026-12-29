@@ -22,11 +22,12 @@
 | **#10-limits** | `683d1e0` | Admin-Editable Per-Model Daily RPD Limits (`010_ai_model_limits.sql`, `PATCH /api/admin/ai-model-limits`, inline editor) | Done |
 | **#10-limits-fix** | `2a198c2` | Editable Both Used RPD (PT-day auto-resetting offset) & Daily RPD Limit (`011_ai_model_used_offset.sql`, 2-field editor) | Done |
 | **#10-quotas** | `e40221b` | Unified Rate Limiting (Plans 5/24h + Smart Swap 15/24h), `GET /api/user/quota` & PL/UA `<QuotaBadge />` | Done |
-| **#10-flyers-fix** | *(pending)* | Disjoint `gemini-2.5-flash` PDF reserve, smarter fallback timeouts, 503/504 parse errors & inline flyer date editor (`PATCH /api/flyers/[id]`) | Done |
+| **#10-flyers-fix** | `7a07041` | Disjoint `gemini-2.5-flash` PDF reserve, smarter fallback timeouts, 503/504 parse errors & inline flyer date editor (`PATCH /api/flyers/[id]`) | Done |
+| **#10-flyers-retry** | *(pending)* | Full ~56s per-model parse window (`singleAttempt`) + automatic client-orchestrated fallback retry loop | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10-flyers-fix)
+## Summary of Latest Steps (#5–#10-flyers-retry)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -116,6 +117,12 @@
 - Improved `generateContentWithFallback()` (`src/lib/ai/gemini.ts`) so the final candidate gets `Math.min(Math.max(desiredTimeoutMs, 26_000), remainingBudgetMs)` instead of aborting early at 14s when budget remains.
 - Hardened `POST /api/parse-flyer` with `getServerLocale()` localization, elapsed-time budget subtraction (`55_000 - elapsed`), PDF timeouts (`25s / 22s / 22s`), markdown code-fence stripping, and explicit HTTP `503` (`aiOverloaded`) / `504` (`parseTimeout`) classification.
 - Added `UpdateFlyerDatesSchema` (`src/lib/schemas.ts`), admin-guarded `PATCH /api/flyers/[id]`, PL/UA copy (`types.ts`, `pl.ts`, `ua.ts`), localized `AdminFlyersGate` + `useLocale()` in `admin-flyers-client.tsx`, and an inline **"Zmień daty" / "Змінити дати"** editor (2 date inputs + `Pon–Śr`/`Czw–Sob`/`Pon–Sob` presets + Save/Cancel) on every flyer row.
+
+### Крок #10-flyers-retry — Full ~56s Per-Model Parse Window & Automatic Fallback Retry Loop
+- Exported `resolveTaskCascadeCandidates()` and `generateContentSingleModel()` in `src/lib/ai/gemini.ts`.
+- Upgraded `POST /api/parse-flyer` to support `singleAttempt`, `skipModels`, and `fallbackOffset` across PDF file (`storagePath`), PDF URL (`pdfUrl`), and multipart image modes — giving **every single model** up to `56s - elapsedMs` inside Vercel's 60s request cap.
+- Kept temporary Supabase Storage `storagePath` alive in `finally` whenever `nextModel` exists for automatic retry, deleting it only on success or final failure (Gemini Files API uploads are always deleted per attempt).
+- Added `runParseWithAutoFallback()` (`MAX_AUTO_ATTEMPTS = 5`) in `admin-flyers-client.tsx`, automatically retrying on backup models on `503`/`429`/`504`/invalid JSON with a live PL/UA status banner (`role="status"`) and a `Rozpoznano przez / Розпізнано через` model badge on success.
 
 ---
 

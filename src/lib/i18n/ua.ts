@@ -375,6 +375,13 @@ export const uaDictionary: Dictionary = {
     removeFileAria: "Видалити файл",
     parseCta: "Аналізувати газетку через Gemini AI",
     parsingCta: "Аналізую газетку...",
+    retryingModelPrefix: "Модель",
+    retryingFailedMiddle:
+      "не відповіла — автоматично перемикаю на запасну модель",
+    retryingTimeoutNotice:
+      "Перевищено ліміт 60 с — автоматично повторюю спробу на запасній моделі",
+    attemptLabel: "спроба",
+    parsedByModelLabel: "Розпізнано через",
     addManualRowCta: "Додати продукт вручну",
     previewTitle: "Попередній перегляд і редагування",
     previewCountSuffix: "поз.",

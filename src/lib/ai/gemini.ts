@@ -266,6 +266,73 @@ function buildModelsToTry(
   return ordered;
 }
 
+/**
+ * Resolves the ordered list of candidate models for a task after applying
+ * admin overrides, PT-day RPD pre-filtering, optional skipped models, and offset.
+ */
+export async function resolveTaskCascadeCandidates(
+  task: AiTask,
+  options?: { skipModels?: string[]; fallbackOffset?: number }
+): Promise<string[]> {
+  const { overrideModel, todayCounts, modelLimits } =
+    await readTaskRuntimeState(task);
+  const ordered = buildModelsToTry(task, overrideModel, todayCounts, modelLimits);
+
+  const skipSet = new Set(
+    (options?.skipModels ?? [])
+      .map((model) => model.trim())
+      .filter((model) => model.length > 0)
+  );
+  const filtered =
+    skipSet.size > 0 ? ordered.filter((model) => !skipSet.has(model)) : ordered;
+
+  const offset = Math.max(0, Math.floor(options?.fallbackOffset ?? 0));
+  return filtered.slice(offset);
+}
+
+/**
+ * Calls a single Gemini/Gemma model with an explicit AbortSignal timeout and
+ * strips thinkingConfig automatically for Gemma models.
+ */
+export async function generateContentSingleModel(
+  ai: GoogleGenAI,
+  params: {
+    task: AiTask;
+    model: string;
+    contents: GenerateContentParameters["contents"];
+    config?: GenerateContentConfig;
+    timeoutMs: number;
+  }
+): Promise<{ response: GenerateContentResponse; model: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      new Error(
+        `Gemini model ${params.model} (${params.task}) timed out after ${params.timeoutMs}ms`
+      )
+    );
+  }, params.timeoutMs);
+
+  const attemptConfig: GenerateContentConfig = {
+    ...params.config,
+    abortSignal: controller.signal,
+  };
+  if (isGemmaModel(params.model)) {
+    delete attemptConfig.thinkingConfig;
+  }
+
+  try {
+    const response = await ai.models.generateContent({
+      model: params.model,
+      contents: params.contents,
+      config: attemptConfig,
+    });
+    return { response, model: params.model };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export type FallbackGenerateOptions = {
   task: AiTask;
   contents: GenerateContentParameters["contents"];

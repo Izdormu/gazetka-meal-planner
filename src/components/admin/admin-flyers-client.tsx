@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getModelDisplayLabel } from "@/lib/ai/models";
 import type { ManagedFlyerSummary } from "@/lib/flyers/lifecycle";
 import {
   ALLOWED_IMAGE_ACCEPT,
@@ -195,6 +196,8 @@ export function AdminFlyersClient({
   const [listNotice, setListNotice] = useState<string | null>(null);
   const [isUploadingPdf, setIsUploadingPdf] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
+  const [parseStatusText, setParseStatusText] = useState<string | null>(null);
+  const [parsedWithModel, setParsedWithModel] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [publishResult, setPublishResult] = useState<{
@@ -278,6 +281,97 @@ export function AdminFlyersClient({
     setRows((prev) => [...prev, createEmptyRow(nextRowKey())]);
     setErrorMessage(null);
     setPublishResult(null);
+  }
+
+  async function runParseWithAutoFallback(
+    buildRequest: (params: {
+      skipModels: string[];
+      fallbackOffset: number;
+    }) => RequestInit
+  ) {
+    const MAX_AUTO_ATTEMPTS = 5;
+    const skipModels: string[] = [];
+    let fallbackOffset = 0;
+
+    setIsParsing(true);
+    setParseStatusText(null);
+    setParsedWithModel(null);
+
+    try {
+      for (let attempt = 1; attempt <= MAX_AUTO_ATTEMPTS; attempt += 1) {
+        const response = await fetch(
+          "/api/parse-flyer",
+          buildRequest({ skipModels, fallbackOffset })
+        );
+
+        const contentType = response.headers.get("content-type") ?? "";
+        const isJson = contentType.includes("application/json");
+        const payload = isJson
+          ? ((await response.json().catch(() => null)) as {
+              deals?: ParsedDeal[];
+              model?: string;
+              error?: string;
+              retryable?: boolean;
+              failedModel?: string;
+              nextModel?: string | null;
+            } | null)
+          : null;
+
+        if (response.ok && payload?.deals) {
+          setRows(
+            payload.deals.map((deal) => toEditableRow(deal, nextRowKey()))
+          );
+          setParsedWithModel(payload.model ?? null);
+          setParseStatusText(null);
+          return;
+        }
+
+        if (
+          payload?.retryable &&
+          payload.failedModel &&
+          attempt < MAX_AUTO_ATTEMPTS
+        ) {
+          if (!skipModels.includes(payload.failedModel)) {
+            skipModels.push(payload.failedModel);
+          }
+          const nextLabel = payload.nextModel
+            ? getModelDisplayLabel(payload.nextModel)
+            : "...";
+          setParseStatusText(
+            `${dict.adminFlyers.retryingModelPrefix} ${getModelDisplayLabel(payload.failedModel)} ${dict.adminFlyers.retryingFailedMiddle} ${nextLabel} (${dict.adminFlyers.attemptLabel} ${attempt + 1})...`
+          );
+          continue;
+        }
+
+        if (
+          (response.status === 504 ||
+            response.status === 408 ||
+            (!isJson && response.status >= 500)) &&
+          attempt < MAX_AUTO_ATTEMPTS
+        ) {
+          fallbackOffset += 1;
+          setParseStatusText(
+            `${dict.adminFlyers.retryingTimeoutNotice} (${dict.adminFlyers.attemptLabel} ${attempt + 1})...`
+          );
+          continue;
+        }
+
+        setErrorMessage(
+          payload?.error ||
+            (response.status === 504 || response.status === 408
+              ? dict.adminFlyers.errors.parseTimeout
+              : dict.adminFlyers.errors.parseFailed)
+        );
+        return;
+      }
+
+      setErrorMessage(dict.adminFlyers.errors.aiOverloaded);
+    } catch {
+      setErrorMessage(dict.adminFlyers.errors.parseFailed);
+    } finally {
+      setIsParsing(false);
+      setParseStatusText(null);
+    }
   }
 
   async function handleParse() {
@@ -372,50 +466,17 @@ export function AdminFlyersClient({
         setIsUploadingPdf(false);
       }
 
-      setIsParsing(true);
-      try {
-        const response = await fetch("/api/parse-flyer", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ store, storagePath }),
-        });
-
-        const contentType = response.headers.get("content-type") ?? "";
-        const isJson = contentType.includes("application/json");
-        const payload = isJson
-          ? ((await response.json().catch(() => null)) as {
-              deals?: ParsedDeal[];
-              error?: string;
-            } | null)
-          : null;
-
-        if (response.status === 504 || response.status === 408) {
-          setErrorMessage(dict.adminFlyers.errors.parseTimeout);
-          return;
-        }
-
-        if (!response.ok || !payload?.deals) {
-          if (
-            !response.ok &&
-            !payload?.error &&
-            response.status >= 500 &&
-            !isJson
-          ) {
-            setErrorMessage(dict.adminFlyers.errors.parseTimeout);
-            return;
-          }
-          setErrorMessage(
-            payload?.error || dict.adminFlyers.errors.parseFailed
-          );
-          return;
-        }
-
-        setRows(payload.deals.map((deal) => toEditableRow(deal, nextRowKey())));
-      } catch {
-        setErrorMessage(dict.adminFlyers.errors.parseFailed);
-      } finally {
-        setIsParsing(false);
-      }
+      await runParseWithAutoFallback(({ skipModels, fallbackOffset }) => ({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          store,
+          storagePath,
+          singleAttempt: true,
+          skipModels,
+          fallbackOffset,
+        }),
+      }));
       return;
     }
 
@@ -433,50 +494,17 @@ export function AdminFlyersClient({
         return;
       }
 
-      setIsParsing(true);
-      try {
-        const response = await fetch("/api/parse-flyer", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ store, pdfUrl: trimmedUrl }),
-        });
-
-        const contentType = response.headers.get("content-type") ?? "";
-        const isJson = contentType.includes("application/json");
-        const payload = isJson
-          ? ((await response.json().catch(() => null)) as {
-              deals?: ParsedDeal[];
-              error?: string;
-            } | null)
-          : null;
-
-        if (response.status === 504 || response.status === 408) {
-          setErrorMessage(dict.adminFlyers.errors.parseTimeout);
-          return;
-        }
-
-        if (!response.ok || !payload?.deals) {
-          if (
-            !response.ok &&
-            !payload?.error &&
-            response.status >= 500 &&
-            !isJson
-          ) {
-            setErrorMessage(dict.adminFlyers.errors.parseTimeout);
-            return;
-          }
-          setErrorMessage(
-            payload?.error || dict.adminFlyers.errors.parseFailed
-          );
-          return;
-        }
-
-        setRows(payload.deals.map((deal) => toEditableRow(deal, nextRowKey())));
-      } catch {
-        setErrorMessage(dict.adminFlyers.errors.parseFailed);
-      } finally {
-        setIsParsing(false);
-      }
+      await runParseWithAutoFallback(({ skipModels, fallbackOffset }) => ({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          store,
+          pdfUrl: trimmedUrl,
+          singleAttempt: true,
+          skipModels,
+          fallbackOffset,
+        }),
+      }));
       return;
     }
 
@@ -487,53 +515,24 @@ export function AdminFlyersClient({
       return;
     }
 
-    const formData = new FormData();
-    formData.set("store", store);
-    for (const file of files) {
-      formData.append("files", file);
-    }
-
-    setIsParsing(true);
-    try {
-      const response = await fetch("/api/parse-flyer", {
+    await runParseWithAutoFallback(({ skipModels, fallbackOffset }) => {
+      const formData = new FormData();
+      formData.set("store", store);
+      formData.set("singleAttempt", "true");
+      if (skipModels.length > 0) {
+        formData.set("skipModels", JSON.stringify(skipModels));
+      }
+      if (fallbackOffset > 0) {
+        formData.set("fallbackOffset", String(fallbackOffset));
+      }
+      for (const file of files) {
+        formData.append("files", file);
+      }
+      return {
         method: "POST",
         body: formData,
-      });
-
-      const contentType = response.headers.get("content-type") ?? "";
-      const isJson = contentType.includes("application/json");
-      const payload = isJson
-        ? ((await response.json().catch(() => null)) as {
-            deals?: ParsedDeal[];
-            error?: string;
-          } | null)
-        : null;
-
-      if (response.status === 504 || response.status === 408) {
-        setErrorMessage(dict.adminFlyers.errors.parseTimeout);
-        return;
-      }
-
-      if (!response.ok || !payload?.deals) {
-        if (
-          !response.ok &&
-          !payload?.error &&
-          response.status >= 500 &&
-          !isJson
-        ) {
-          setErrorMessage(dict.adminFlyers.errors.parseTimeout);
-          return;
-        }
-        setErrorMessage(payload?.error || dict.adminFlyers.errors.parseFailed);
-        return;
-      }
-
-      setRows(payload.deals.map((deal) => toEditableRow(deal, nextRowKey())));
-    } catch {
-      setErrorMessage(dict.adminFlyers.errors.parseFailed);
-    } finally {
-      setIsParsing(false);
-    }
+      };
+    });
   }
 
   async function handlePublish() {
@@ -1210,6 +1209,16 @@ export function AdminFlyersClient({
               <span>{dict.adminFlyers.addManualRowCta}</span>
             </Button>
           </div>
+
+          {isParsing && parseStatusText && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-primary/25 bg-accent/60 px-3.5 py-2.5 text-xs leading-relaxed text-foreground"
+            >
+              <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+              <span>{parseStatusText}</span>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -1218,10 +1227,18 @@ export function AdminFlyersClient({
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
             <div>
-              <CardTitle>
-                {dict.adminFlyers.previewTitle} ({rows.length}{" "}
-                {dict.adminFlyers.previewCountSuffix})
-              </CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle>
+                  {dict.adminFlyers.previewTitle} ({rows.length}{" "}
+                  {dict.adminFlyers.previewCountSuffix})
+                </CardTitle>
+                {parsedWithModel && (
+                  <Badge variant="accent" className="font-mono text-[10px]">
+                    {dict.adminFlyers.parsedByModelLabel}:{" "}
+                    {getModelDisplayLabel(parsedWithModel)}
+                  </Badge>
+                )}
+              </div>
               <CardDescription className="mt-1">
                 {dict.adminFlyers.disclaimer}
               </CardDescription>

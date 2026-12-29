@@ -285,6 +285,11 @@ export interface Dictionary {
     removeFileAria: string;
     parseCta: string;
     parsingCta: string;
+    retryingModelPrefix: string;
+    retryingFailedMiddle: string;
+    retryingTimeoutNotice: string;
+    attemptLabel: string;
+    parsedByModelLabel: string;
     addManualRowCta: string;
     previewTitle: string;
     previewCountSuffix: string;

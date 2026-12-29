@@ -381,6 +381,13 @@ export const plDictionary: Dictionary = {
     removeFileAria: "Usuń plik",
     parseCta: "Analizuj gazetkę przez Gemini AI",
     parsingCta: "Analizowanie gazetki...",
+    retryingModelPrefix: "Model",
+    retryingFailedMiddle:
+      "nie odpowiedział — automatycznie przełączam na zapasowy model",
+    retryingTimeoutNotice:
+      "Przekroczono limit 60 s — automatycznie powtarzam próbę na modelu zapasowym",
+    attemptLabel: "próba",
+    parsedByModelLabel: "Rozpoznano przez",
     addManualRowCta: "Dodaj produkt ręcznie",
     previewTitle: "Podgląd i edycja promocji",
     previewCountSuffix: "poz.",

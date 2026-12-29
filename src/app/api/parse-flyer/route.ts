@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { createPartFromUri, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { generateContentWithFallback } from "@/lib/ai/gemini";
+import {
+  generateContentSingleModel,
+  generateContentWithFallback,
+  resolveTaskCascadeCandidates,
+} from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
 import { requireAdminUser } from "@/lib/auth/admin";
 import {
@@ -24,14 +28,22 @@ import type { StoreSlug } from "@/types/database";
 
 export const maxDuration = 60;
 
+const SingleAttemptFields = {
+  singleAttempt: z.boolean().optional(),
+  skipModels: z.array(z.string().trim().min(1).max(120)).max(10).optional(),
+  fallbackOffset: z.number().int().min(0).max(10).optional(),
+};
+
 const ParseJsonRequestSchema = z.union([
   z.object({
     store: StoreSlugSchema,
     storagePath: z.string().regex(STORAGE_PDF_PATH_REGEX),
+    ...SingleAttemptFields,
   }),
   z.object({
     store: StoreSlugSchema,
     pdfUrl: z.string().trim().url(),
+    ...SingleAttemptFields,
   }),
 ]);
 
@@ -144,13 +156,28 @@ function classifyParseError(
   return { status: 500, message: dict.adminFlyers.errors.parseFailed };
 }
 
-function validateAndRespondDeals(rawText: string | undefined) {
+function validateAndRespondDeals(
+  rawText: string | undefined,
+  options?: { model?: string; nextModel?: string | null }
+): { ok: boolean; response: NextResponse } {
+  const hasModelMeta = Boolean(options?.model);
+  const failureMeta = hasModelMeta
+    ? {
+        retryable: Boolean(options?.nextModel),
+        failedModel: options?.model,
+        nextModel: options?.nextModel ?? null,
+      }
+    : {};
+
   const trimmed = rawText?.trim();
   if (!trimmed) {
-    return NextResponse.json(
-      { error: "Gemini returned an empty response." },
-      { status: 422 }
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Gemini returned an empty response.", ...failureMeta },
+        { status: 422 }
+      ),
+    };
   }
 
   const cleaned = trimmed
@@ -162,24 +189,59 @@ function validateAndRespondDeals(rawText: string | undefined) {
   try {
     decoded = JSON.parse(cleaned);
   } catch {
-    return NextResponse.json(
-      { error: "Gemini returned invalid JSON." },
-      { status: 422 }
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Gemini returned invalid JSON.", ...failureMeta },
+        { status: 422 }
+      ),
+    };
   }
 
   const validated = ParsedFlyerResponseSchema.safeParse(decoded);
   if (!validated.success) {
-    return NextResponse.json(
-      {
-        error: "Parsed flyer output failed Zod validation.",
-        issues: validated.error.flatten(),
-      },
-      { status: 422 }
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error: "Parsed flyer output failed Zod validation.",
+          issues: validated.error.flatten(),
+          ...failureMeta,
+        },
+        { status: 422 }
+      ),
+    };
   }
 
-  return NextResponse.json({ deals: validated.data.deals });
+  return {
+    ok: true,
+    response: NextResponse.json({
+      deals: validated.data.deals,
+      ...(options?.model ? { model: options.model } : {}),
+    }),
+  };
+}
+
+function parseFormSkipModels(raw: FormDataEntryValue | null): string[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0 && item.length <= 120)
+      .slice(0, 10);
+  } catch {
+    return [];
+  }
+}
+
+function parseFormFallbackOffset(raw: FormDataEntryValue | null): number {
+  if (typeof raw !== "string" || !raw.trim()) return 0;
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 0 || num > 10) return 0;
+  return num;
 }
 
 async function sleep(ms: number): Promise<void> {
@@ -264,13 +326,34 @@ export async function POST(request: Request) {
       );
     }
 
+    const singleAttempt = Boolean(parsedJson.data.singleAttempt);
     const ai = new GoogleGenAI({ apiKey });
     const admin = "storagePath" in parsedJson.data ? createAdminClient() : null;
     const storagePathToClean =
       "storagePath" in parsedJson.data ? parsedJson.data.storagePath : null;
     let geminiFileName: string | null = null;
+    let keepStorageForRetry = false;
+    let selectedModel: string | null = null;
+    let nextModel: string | null = null;
+    let remainingModelsCount = 0;
 
     try {
+      if (singleAttempt) {
+        const candidates = await resolveTaskCascadeCandidates("parse_flyer", {
+          skipModels: parsedJson.data.skipModels,
+          fallbackOffset: parsedJson.data.fallbackOffset,
+        });
+        if (candidates.length === 0) {
+          return NextResponse.json(
+            { error: dict.adminFlyers.errors.aiOverloaded, retryable: false },
+            { status: 503 }
+          );
+        }
+        selectedModel = candidates[0];
+        nextModel = candidates[1] ?? null;
+        remainingModelsCount = Math.max(0, candidates.length - 1);
+      }
+
       let pdfBytes: Uint8Array;
 
       if ("storagePath" in parsedJson.data) {
@@ -364,33 +447,43 @@ export async function POST(request: Request) {
           : await waitForGeminiFileActive(ai, uploaded.name);
 
       const elapsedMs = Date.now() - requestStartedAt;
-      const totalBudgetMs = Math.max(18_000, 55_000 - elapsedMs);
-
       const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType);
-      const { response, model } = await generateContentWithFallback(ai, {
-        task: "parse_flyer",
-        contents: [
-          {
-            role: "user",
-            parts: [
-              filePart,
-              { text: buildFlyerPrompt(parsedJson.data.store, true) },
-            ],
-          },
-        ],
-        config: {
-          temperature: 0.1,
-          responseMimeType: "application/json",
-          responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
-          thinkingConfig: {
-            thinkingBudget: 0,
-          },
+      const contents = [
+        {
+          role: "user" as const,
+          parts: [
+            filePart,
+            { text: buildFlyerPrompt(parsedJson.data.store, true) },
+          ],
         },
-        primaryTimeoutMs: 25_000,
-        fallbackTimeoutMs: 22_000,
-        lastFallbackTimeoutMs: 22_000,
-        totalBudgetMs,
-      });
+      ];
+      const config = {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
+        thinkingConfig: {
+          thinkingBudget: 0,
+        },
+      };
+
+      const { response, model } =
+        singleAttempt && selectedModel
+          ? await generateContentSingleModel(ai, {
+              task: "parse_flyer",
+              model: selectedModel,
+              contents,
+              config,
+              timeoutMs: Math.max(15_000, 56_000 - elapsedMs),
+            })
+          : await generateContentWithFallback(ai, {
+              task: "parse_flyer",
+              contents,
+              config,
+              primaryTimeoutMs: 25_000,
+              fallbackTimeoutMs: 22_000,
+              lastFallbackTimeoutMs: 22_000,
+              totalBudgetMs: Math.max(18_000, 55_000 - elapsedMs),
+            });
 
       await logAiUsage({
         userId: auth.userId,
@@ -399,8 +492,34 @@ export async function POST(request: Request) {
         usageMetadata: response.usageMetadata,
       });
 
-      return validateAndRespondDeals(response.text);
+      const validation = validateAndRespondDeals(response.text, {
+        model,
+        nextModel: singleAttempt ? nextModel : null,
+      });
+      if (singleAttempt && !validation.ok && nextModel) {
+        keepStorageForRetry = true;
+      }
+      return validation.response;
     } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      if (singleAttempt && selectedModel) {
+        console.warn(
+          `[parse-flyer] Model "${selectedModel}" failed (${reason}); nextModel=${nextModel ?? "none"}`
+        );
+        keepStorageForRetry = Boolean(nextModel);
+        const classified = classifyParseError(err, dict);
+        return NextResponse.json(
+          {
+            error: classified.message,
+            retryable: Boolean(nextModel),
+            failedModel: selectedModel,
+            nextModel,
+            remainingModelsCount,
+          },
+          { status: classified.status }
+        );
+      }
+
       console.error("[parse-flyer] Gemini PDF extraction failed:", err);
       const classified = classifyParseError(err, dict);
       return NextResponse.json(
@@ -416,7 +535,7 @@ export async function POST(request: Request) {
           );
         });
       }
-      if (storagePathToClean && admin) {
+      if (storagePathToClean && admin && !keepStorageForRetry) {
         await admin.storage
           .from(FLYER_UPLOADS_BUCKET)
           .remove([storagePathToClean])
@@ -465,6 +584,12 @@ export async function POST(request: Request) {
     );
   }
 
+  const singleAttempt = formData.get("singleAttempt") === "true";
+  const skipModels = parseFormSkipModels(formData.get("skipModels"));
+  const fallbackOffset = parseFormFallbackOffset(
+    formData.get("fallbackOffset")
+  );
+
   const inlineParts = await Promise.all(
     files.map(async (file) => ({
       inlineData: {
@@ -474,35 +599,65 @@ export async function POST(request: Request) {
     }))
   );
 
+  let selectedModel: string | null = null;
+  let nextModel: string | null = null;
+  let remainingModelsCount = 0;
+
   try {
+    if (singleAttempt) {
+      const candidates = await resolveTaskCascadeCandidates("parse_flyer", {
+        skipModels,
+        fallbackOffset,
+      });
+      if (candidates.length === 0) {
+        return NextResponse.json(
+          { error: dict.adminFlyers.errors.aiOverloaded, retryable: false },
+          { status: 503 }
+        );
+      }
+      selectedModel = candidates[0];
+      nextModel = candidates[1] ?? null;
+      remainingModelsCount = Math.max(0, candidates.length - 1);
+    }
+
     const ai = new GoogleGenAI({ apiKey });
     const elapsedMs = Date.now() - requestStartedAt;
-    const totalBudgetMs = Math.max(18_000, 55_000 - elapsedMs);
-
-    const { response, model } = await generateContentWithFallback(ai, {
-      task: "parse_flyer",
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: buildFlyerPrompt(parsedStore.data, false) },
-            ...inlineParts,
-          ],
-        },
-      ],
-      config: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
-        responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
-        thinkingConfig: {
-          thinkingBudget: 0,
-        },
+    const contents = [
+      {
+        role: "user" as const,
+        parts: [
+          { text: buildFlyerPrompt(parsedStore.data, false) },
+          ...inlineParts,
+        ],
       },
-      primaryTimeoutMs: 22_000,
-      fallbackTimeoutMs: 18_000,
-      lastFallbackTimeoutMs: 18_000,
-      totalBudgetMs,
-    });
+    ];
+    const config = {
+      temperature: 0.1,
+      responseMimeType: "application/json",
+      responseJsonSchema: FLYER_RESPONSE_JSON_SCHEMA,
+      thinkingConfig: {
+        thinkingBudget: 0,
+      },
+    };
+
+    const { response, model } =
+      singleAttempt && selectedModel
+        ? await generateContentSingleModel(ai, {
+            task: "parse_flyer",
+            model: selectedModel,
+            contents,
+            config,
+            timeoutMs: Math.max(15_000, 56_000 - elapsedMs),
+          })
+        : await generateContentWithFallback(ai, {
+            task: "parse_flyer",
+            contents,
+            config,
+            primaryTimeoutMs: 22_000,
+            fallbackTimeoutMs: 18_000,
+            lastFallbackTimeoutMs: 18_000,
+            totalBudgetMs: Math.max(18_000, 55_000 - elapsedMs),
+          });
 
     await logAiUsage({
       userId: auth.userId,
@@ -511,8 +666,30 @@ export async function POST(request: Request) {
       usageMetadata: response.usageMetadata,
     });
 
-    return validateAndRespondDeals(response.text);
+    const validation = validateAndRespondDeals(response.text, {
+      model,
+      nextModel: singleAttempt ? nextModel : null,
+    });
+    return validation.response;
   } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    if (singleAttempt && selectedModel) {
+      console.warn(
+        `[parse-flyer] Model "${selectedModel}" failed (${reason}); nextModel=${nextModel ?? "none"}`
+      );
+      const classified = classifyParseError(err, dict);
+      return NextResponse.json(
+        {
+          error: classified.message,
+          retryable: Boolean(nextModel),
+          failedModel: selectedModel,
+          nextModel,
+          remainingModelsCount,
+        },
+        { status: classified.status }
+      );
+    }
+
     console.error("[parse-flyer] Gemini extraction failed:", err);
     const classified = classifyParseError(err, dict);
     return NextResponse.json(
