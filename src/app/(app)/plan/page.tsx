@@ -6,12 +6,14 @@ import { getDictionary } from "@/lib/i18n";
 import { loadUserPlansAndDeals } from "@/lib/plans/load-user-plans";
 import { SELECTED_PLAN_COOKIE_NAME } from "@/lib/selected-plan";
 import { createClient } from "@/lib/supabase/server";
+import { getUserAiQuota } from "@/lib/user-quota";
 import type { StoreSlug, UserProfileRow } from "@/types/database";
 import type {
   ActiveFlyerCounts,
   DealSummary,
   SavedPlanBundle,
 } from "@/types/plan-view";
+import type { UserAiQuota } from "@/types/quota";
 
 const dict = getDictionary("pl");
 
@@ -31,6 +33,7 @@ function getWarsawTodayIso(): string {
 async function PlanContent() {
   let isAuthenticated = false;
   let initialProfile: UserProfileRow | null = null;
+  let initialQuota: UserAiQuota | null = null;
   const activeFlyerCounts: ActiveFlyerCounts = { biedronka: 0, lidl: 0 };
   let initialPlans: SavedPlanBundle[] = [];
   let initialDealsById: Record<string, DealSummary> = {};
@@ -65,18 +68,25 @@ async function PlanContent() {
     if (user) {
       isAuthenticated = true;
 
-      const [{ data: profileData }, loaded] = await Promise.all([
+      const [{ data: profileData }, loaded, fetchedQuota] = await Promise.all([
         supabase
           .from("user_profiles")
           .select("*")
           .eq("user_id", user.id)
           .maybeSingle(),
         loadUserPlansAndDeals(supabase, user.id, flyerStoreById),
+        getUserAiQuota(
+          user.id,
+          user.email,
+          Boolean(user.email_confirmed_at),
+          supabase
+        ),
       ]);
 
       initialProfile = profileData ?? null;
       initialPlans = loaded.plans;
       initialDealsById = loaded.dealsById;
+      initialQuota = fetchedQuota;
     }
   }
 
@@ -84,6 +94,7 @@ async function PlanContent() {
     <PlanShell
       isAuthenticated={isAuthenticated}
       initialProfile={initialProfile}
+      initialQuota={initialQuota}
       activeFlyerCounts={activeFlyerCounts}
       initialPlans={initialPlans}
       initialDealsById={initialDealsById}

@@ -178,6 +178,8 @@ export const uaDictionary: Dictionary = {
     swapFailed: "Не вдалося замінити страву. Спробуйте за хвилину.",
     swapTimeout:
       "Заміна страви перевищила ліміт часу сервера (504). Спробуйте ще раз.",
+    swapRateLimited:
+      "Досягнуто денного ліміту замін страв (15 / 24г). Спробуйте пізніше.",
     cookTwoDaysFailed: "Не вдалося повторити страву на наступний день.",
     deletePlanCta: "Видалити план",
     deletingPlanCta: "Видалення...",
@@ -551,5 +553,21 @@ export const uaDictionary: Dictionary = {
       limitSavedNotice: "Значення RPD збережено.",
       limitSaveFailed: "Не вдалося зберегти ліміт RPD.",
     },
+  },
+  quota: {
+    title: "Доступні ліміти (24г)",
+    rollingWindowHint:
+      "Ліміти оновлюються автоматично в межах останніх 24 годин.",
+    adminUnlimited: "Адмін: без ліміту",
+    plansShort: "Плани",
+    swapsShort: "Заміни страв",
+    windowSuffix: "(24г)",
+    plansCardLabel: "Нові плани",
+    swapsCardLabel: "Заміни страв",
+    remainingLabel: "залишилось",
+    planLimitReachedHint:
+      "Досягнуто денного ліміту генерації планів (24г). Поверніться пізніше або користуйтеся збереженими планами.",
+    swapLimitReachedHint:
+      "Досягнуто денного ліміту замін страв (24г). Кнопка заміни розблокується автоматично через 24 години.",
   },
 };

@@ -32,6 +32,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLocale } from "@/components/i18n/locale-provider";
+import { QuotaBadge } from "@/components/quota/quota-badge";
 import { formatDaysCount, getDaysUnit } from "@/lib/i18n";
 import { normalizePlanMode, PLAN_MODES } from "@/lib/modes";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ import type {
   DealSummary,
   SavedPlanBundle,
 } from "@/types/plan-view";
+import type { UserAiQuota } from "@/types/quota";
 
 const STORE_CHOICES: readonly PlanStoreChoice[] = [
   "biedronka",
@@ -69,10 +71,16 @@ const MODE_ICONS: Record<PlanMode, typeof Wallet> = {
 interface PlanGeneratorWizardProps {
   isAuthenticated: boolean;
   initialProfile: UserProfileRow | null;
+  quota: UserAiQuota | null;
+  onQuotaChange?: (quota: UserAiQuota) => void;
   activeFlyerCounts: ActiveFlyerCounts;
   hasSavedPlans: boolean;
   onCancel?: () => void;
-  onPlanGenerated: (bundle: SavedPlanBundle, deals: DealSummary[]) => void;
+  onPlanGenerated: (
+    bundle: SavedPlanBundle,
+    deals: DealSummary[],
+    nextQuota?: UserAiQuota
+  ) => void;
 }
 
 function getInitialStore(profile: UserProfileRow | null): PlanStoreChoice {
@@ -88,6 +96,8 @@ function getInitialStore(profile: UserProfileRow | null): PlanStoreChoice {
 export function PlanGeneratorWizard({
   isAuthenticated,
   initialProfile,
+  quota,
+  onQuotaChange,
   activeFlyerCounts,
   hasSavedPlans,
   onCancel,
@@ -188,9 +198,14 @@ export function PlanGeneratorWizard({
             shoppingItems?: ShoppingItemRow[];
             deals?: DealSummary[];
             lowDealsWarning?: boolean;
+            quota?: UserAiQuota;
             error?: string;
           } | null)
         : null;
+
+      if (payload?.quota) {
+        onQuotaChange?.(payload.quota);
+      }
 
       if (response.status === 504 || response.status === 408) {
         setErrorMessage(dict.generator.errors.timeout);
@@ -218,7 +233,8 @@ export function PlanGeneratorWizard({
           shoppingItems: payload.shoppingItems,
           lowDealsWarning: Boolean(payload.lowDealsWarning),
         },
-        payload.deals ?? []
+        payload.deals ?? [],
+        payload.quota
       );
     } catch {
       setErrorMessage(dict.generator.errors.generic);
@@ -226,6 +242,13 @@ export function PlanGeneratorWizard({
       setIsGenerating(false);
     }
   }
+
+  const isPlanLimitReached = Boolean(
+    isAuthenticated &&
+      quota &&
+      !quota.isUnlimited &&
+      quota.plans.remaining <= 0
+  );
 
   const stepMeta =
     step === 1
@@ -261,6 +284,10 @@ export function PlanGeneratorWizard({
           </Button>
         )}
       </div>
+
+      {isAuthenticated && quota && (
+        <QuotaBadge quota={quota} variant="compact" />
+      )}
 
       {/* Step progress indicator */}
       <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
@@ -666,6 +693,16 @@ export function PlanGeneratorWizard({
                 </CardContent>
               </Card>
 
+              {isPlanLimitReached && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs font-medium text-destructive"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{dict.quota.planLimitReachedHint}</span>
+                </div>
+              )}
+
               {!isAuthenticated && (
                 <CardDescription className="text-center text-xs">
                   {dict.generator.loginRequiredHint}
@@ -713,7 +750,7 @@ export function PlanGeneratorWizard({
             type="button"
             size="lg"
             className="flex-1"
-            disabled={isGenerating}
+            disabled={isGenerating || isPlanLimitReached}
             onClick={handleGenerate}
           >
             {isGenerating ? (

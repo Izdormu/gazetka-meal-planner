@@ -30,10 +30,12 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { useLocale } from "@/components/i18n/locale-provider";
+import { QuotaBadge } from "@/components/quota/quota-badge";
 import { normalizePlanMode, PLAN_MODES } from "@/lib/modes";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { PlanMode, StoreSlug, UserProfileRow } from "@/types/database";
+import type { UserAiQuota } from "@/types/quota";
 
 const STORES: StoreSlug[] = ["biedronka", "lidl"];
 
@@ -42,6 +44,7 @@ interface ProfileShellProps {
   userEmail: string | null;
   isAdmin?: boolean;
   initialProfile: UserProfileRow | null;
+  initialQuota?: UserAiQuota | null;
 }
 
 export function ProfileShell({
@@ -49,6 +52,7 @@ export function ProfileShell({
   userEmail,
   isAdmin = false,
   initialProfile,
+  initialQuota = null,
 }: ProfileShellProps) {
   const router = useRouter();
   const { locale, dict } = useLocale();
@@ -209,6 +213,11 @@ export function ProfileShell({
           )}
         </CardContent>
       </Card>
+
+      {/* Rolling 24h AI quota card */}
+      {userId && initialQuota && (
+        <QuotaBadge quota={initialQuota} variant="card" />
+      )}
 
       {/* Admin-only navigation entry */}
       {isAdmin && (

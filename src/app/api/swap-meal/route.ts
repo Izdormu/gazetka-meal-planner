@@ -12,6 +12,7 @@ import {
   STORE_STAPLES_BY_ID,
 } from "@/lib/store-staples";
 import { createClient } from "@/lib/supabase/server";
+import { getUserAiQuota } from "@/lib/user-quota";
 import type {
   DealRow,
   IngredientUsed,
@@ -151,6 +152,23 @@ export async function POST(request: Request) {
   if (language) {
     activeLocale = language;
     dict = getDictionary(activeLocale);
+  }
+
+  const quotaBefore = await getUserAiQuota(
+    user.id,
+    user.email,
+    Boolean(user.email_confirmed_at),
+    supabase
+  );
+  if (!quotaBefore.isUnlimited && quotaBefore.swaps.remaining <= 0) {
+    return NextResponse.json(
+      {
+        error: dict.planView.swapRateLimited,
+        code: "SWAP_QUOTA_EXCEEDED",
+        quota: quotaBefore,
+      },
+      { status: 429 }
+    );
   }
 
   // Authenticated SSR client enforces ownership via RLS (user_id = auth.uid()).
@@ -614,10 +632,18 @@ export async function POST(request: Request) {
     });
   }
 
+  const updatedQuota = await getUserAiQuota(
+    user.id,
+    user.email,
+    Boolean(user.email_confirmed_at),
+    supabase
+  );
+
   return NextResponse.json({
     plan: recalc.plan,
     meal: updatedMeal,
     shoppingItems: recalc.shoppingItems,
     deals: usedDealSummaries,
+    quota: updatedQuota,
   });
 }

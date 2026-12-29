@@ -20,11 +20,12 @@
 | **#10** | `60b9930` | Sprint 5 — PL/UA i18n switcher (`008_sprint5_language_and_days.sql`), 1–7 day plans, profile language sync & localized Google OAuth | Done |
 | **#10-cascade** | `70db20f` | Disjoint Task-Specific Model Cascades (`009_ai_task_settings.sql`), PT RPD Tracker & Admin Manual Model Switcher | Done |
 | **#10-limits** | `683d1e0` | Admin-Editable Per-Model Daily RPD Limits (`010_ai_model_limits.sql`, `PATCH /api/admin/ai-model-limits`, inline editor) | Done |
-| **#10-limits-fix** | *(pending)* | Editable Both Used RPD (PT-day auto-resetting offset) & Daily RPD Limit (`011_ai_model_used_offset.sql`, 2-field editor) | Done |
+| **#10-limits-fix** | `2a198c2` | Editable Both Used RPD (PT-day auto-resetting offset) & Daily RPD Limit (`011_ai_model_used_offset.sql`, 2-field editor) | Done |
+| **#10-quotas** | *(pending)* | Unified Rate Limiting (Plans 5/24h + Smart Swap 15/24h), `GET /api/user/quota` & PL/UA `<QuotaBadge />` | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10-limits-fix)
+## Summary of Latest Steps (#5–#10-quotas)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -101,6 +102,12 @@
 - Added `getPacificDateString()` (`src/lib/ai/models.ts`), `fetchModelLimitOverrides()` (`src/lib/ai/gemini.ts`), and merged active PT-day `usedOffsets` into both `readTaskRuntimeState()` (Auto cascade pre-filtering) and `getAdminAiCascadeOverview()` (`src/lib/admin/ai-settings.ts`).
 - Upgraded `PATCH /api/admin/ai-model-limits` and `UpdateAiModelLimitSchema` to accept `used_today`, `daily_rpd_limit`, or `reset: true`, computing `used_offset = used_today - loggedToday` so future requests continue incrementing on top and the offset auto-resets at `00:00 PT`.
 - Replaced the single-field inline editor in `CascadeModelRow` (`admin-usage-client.tsx`) with two clearly labeled inputs (**Użyto / Використано** and **Limit RPD / Ліміт RPD**) in PL/UA.
+
+### Крок #10-quotas — Unified Rate Limiting (Plans + Smart Swap) & User-Facing Quota Indicators
+- Added client-safe `src/types/quota.ts` and server-only `src/lib/user-quota.ts` (`USER_DAILY_PLAN_LIMIT = 5`, `USER_DAILY_SWAP_LIMIT = 15`, env-overridable, admin `isUnlimited` bypass). Reads `meal_plans` + `ai_usage_logs` scoped strictly to `.eq('user_id', userId)` via `createAdminClient()` after SSR auth.
+- Added authenticated `GET /api/user/quota` (`Cache-Control: no-store`).
+- Refactored `POST /api/generate-plan` and added Smart Swap enforcement to `POST /api/swap-meal` to return HTTP `429` (`PLAN_QUOTA_EXCEEDED` / `SWAP_QUOTA_EXCEEDED`) with `quota`, and include refreshed `quota` on success responses.
+- Created PL/UA `<QuotaBadge />` (`src/components/quota/quota-badge.tsx`) with `"compact"` variant (on `/plan` wizard & active plan header) and `"card"` variant (on `/profile`), color-coded (green/neutral ≥2, amber=1, red=0, admin unlimited), button disabling at `0`, and instant client updates.
 
 ---
 

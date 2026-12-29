@@ -11,10 +11,12 @@ import type {
   DealSummary,
   SavedPlanBundle,
 } from "@/types/plan-view";
+import type { UserAiQuota } from "@/types/quota";
 
 interface PlanShellProps {
   isAuthenticated: boolean;
   initialProfile: UserProfileRow | null;
+  initialQuota: UserAiQuota | null;
   activeFlyerCounts: ActiveFlyerCounts;
   initialPlans: SavedPlanBundle[];
   initialDealsById: Record<string, DealSummary>;
@@ -34,6 +36,7 @@ function resolveValidPlanId(
 export function PlanShell({
   isAuthenticated,
   initialProfile,
+  initialQuota,
   activeFlyerCounts,
   initialPlans,
   initialDealsById,
@@ -45,6 +48,8 @@ export function PlanShell({
   const [dealsById, setDealsById] =
     useState<Record<string, DealSummary>>(initialDealsById);
   const [prevInitialDeals, setPrevInitialDeals] = useState(initialDealsById);
+  const [quota, setQuota] = useState<UserAiQuota | null>(initialQuota);
+  const [prevInitialQuota, setPrevInitialQuota] = useState(initialQuota);
   const [selectedPlanId, setSelectedPlanId] = useState<string>(() =>
     resolveValidPlanId(initialPlans, initialSelectedPlanId)
   );
@@ -69,6 +74,11 @@ export function PlanShell({
     setDealsById(initialDealsById);
   }
 
+  if (initialQuota !== prevInitialQuota) {
+    setPrevInitialQuota(initialQuota);
+    setQuota(initialQuota);
+  }
+
   useEffect(() => {
     if (selectedPlanId) {
       persistSelectedPlanId(selectedPlanId);
@@ -82,7 +92,8 @@ export function PlanShell({
 
   function handlePlanGenerated(
     bundle: SavedPlanBundle,
-    deals: DealSummary[]
+    deals: DealSummary[],
+    nextQuota?: UserAiQuota
   ) {
     setDealsById((prev) => {
       const next = { ...prev };
@@ -91,6 +102,9 @@ export function PlanShell({
       }
       return next;
     });
+    if (nextQuota) {
+      setQuota(nextQuota);
+    }
     setPlans((prev) => [bundle, ...prev]);
     setSelectedPlanId(bundle.plan.id);
     persistSelectedPlanId(bundle.plan.id);
@@ -100,7 +114,8 @@ export function PlanShell({
 
   function handlePlanUpdated(
     updatedBundle: SavedPlanBundle,
-    newDeals?: DealSummary[]
+    newDeals?: DealSummary[],
+    nextQuota?: UserAiQuota
   ) {
     if (newDeals && newDeals.length > 0) {
       setDealsById((prev) => {
@@ -110,6 +125,9 @@ export function PlanShell({
         }
         return next;
       });
+    }
+    if (nextQuota) {
+      setQuota(nextQuota);
     }
     setPlans((prev) =>
       prev.map((entry) =>
@@ -137,6 +155,8 @@ export function PlanShell({
       <PlanGeneratorWizard
         isAuthenticated={isAuthenticated}
         initialProfile={initialProfile}
+        quota={quota}
+        onQuotaChange={setQuota}
         activeFlyerCounts={activeFlyerCounts}
         hasSavedPlans={plans.length > 0}
         onCancel={plans.length > 0 ? () => setShowWizard(false) : undefined}
@@ -150,6 +170,8 @@ export function PlanShell({
       plans={plans}
       selectedPlanId={selectedPlanId}
       dealsById={dealsById}
+      quota={quota}
+      onQuotaChange={setQuota}
       onSelectPlan={handleSelectPlan}
       onPlanUpdated={handlePlanUpdated}
       onPlanDeleted={handlePlanDeleted}

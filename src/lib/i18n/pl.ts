@@ -184,6 +184,8 @@ export const plDictionary: Dictionary = {
     swapFailed: "Nie udało się zamienić dania. Spróbuj ponownie za chwilę.",
     swapTimeout:
       "Zamiana dania przekroczyła limit czasu serwera (504). Spróbuj ponownie.",
+    swapRateLimited:
+      "Osiągnięto dzienny limit zamian dań (15 / 24h). Spróbuj ponownie później.",
     cookTwoDaysFailed: "Nie udało się powtórzyć dania na kolejny dzień.",
     deletePlanCta: "Usuń plan",
     deletingPlanCta: "Usuwanie...",
@@ -557,5 +559,21 @@ export const plDictionary: Dictionary = {
       limitSavedNotice: "Zapisano wartości RPD.",
       limitSaveFailed: "Nie udało się zapisać limitu RPD.",
     },
+  },
+  quota: {
+    title: "Dostępne limity (24h)",
+    rollingWindowHint:
+      "Limity odnawiają się automatycznie w oknie ostatnich 24 godzin.",
+    adminUnlimited: "Admin: bez limitu",
+    plansShort: "Plany",
+    swapsShort: "Zamiany dań",
+    windowSuffix: "(24h)",
+    plansCardLabel: "Nowe plany",
+    swapsCardLabel: "Zamiany dań",
+    remainingLabel: "pozostało",
+    planLimitReachedHint:
+      "Osiągnięto dzienny limit generowania planów (24h). Wróć później lub korzystaj z zapisanych jadłospisów.",
+    swapLimitReachedHint:
+      "Osiągnięto dzienny limit zamian dań (24h). Przycisk zamiany zostanie odblokowany automatycznie po upływie 24 godzin.",
   },
 };

@@ -116,6 +116,7 @@ export interface Dictionary {
     cookTwoDaysSuccessSuffix: string;
     swapFailed: string;
     swapTimeout: string;
+    swapRateLimited: string;
     cookTwoDaysFailed: string;
     deletePlanCta: string;
     deletingPlanCta: string;
@@ -447,5 +448,18 @@ export interface Dictionary {
       limitSavedNotice: string;
       limitSaveFailed: string;
     };
+  };
+  quota: {
+    title: string;
+    rollingWindowHint: string;
+    adminUnlimited: string;
+    plansShort: string;
+    swapsShort: string;
+    windowSuffix: string;
+    plansCardLabel: string;
+    swapsCardLabel: string;
+    remainingLabel: string;
+    planLimitReachedHint: string;
+    swapLimitReachedHint: string;
   };
 }

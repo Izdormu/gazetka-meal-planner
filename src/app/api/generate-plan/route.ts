@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { generateContentWithFallback } from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
-import { isAdminUser } from "@/lib/auth/admin";
 import { getDictionary } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n/server";
 import { calculateWholePackageShopping } from "@/lib/meal-plan-calculator";
@@ -13,12 +12,11 @@ import {
 } from "@/lib/schemas";
 import { getAvailableStoreStaples } from "@/lib/store-staples";
 import { createClient } from "@/lib/supabase/server";
+import { getUserAiQuota } from "@/lib/user-quota";
 import type { DealSummary } from "@/types/plan-view";
 import type { IngredientUsed, StoreSlug } from "@/types/database";
 
 export const maxDuration = 60;
-
-const DAILY_PLAN_LIMIT = 5;
 
 const GENERATED_PLAN_JSON_SCHEMA = {
   type: "object",
@@ -127,23 +125,21 @@ export async function POST(request: Request) {
     );
   }
 
-  const bypassRateLimit =
-    isAdminUser(user.email) && Boolean(user.email_confirmed_at);
-
-  if (!bypassRateLimit) {
-    const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const { count: recentPlansCount, error: rateLimitError } = await supabase
-      .from("meal_plans")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id)
-      .gte("created_at", sinceIso);
-
-    if (!rateLimitError && (recentPlansCount ?? 0) >= DAILY_PLAN_LIMIT) {
-      return NextResponse.json(
-        { error: dict.generator.errors.rateLimited },
-        { status: 429 }
-      );
-    }
+  const quotaBefore = await getUserAiQuota(
+    user.id,
+    user.email,
+    Boolean(user.email_confirmed_at),
+    supabase
+  );
+  if (!quotaBefore.isUnlimited && quotaBefore.plans.remaining <= 0) {
+    return NextResponse.json(
+      {
+        error: dict.generator.errors.rateLimited,
+        code: "PLAN_QUOTA_EXCEEDED",
+        quota: quotaBefore,
+      },
+      { status: 429 }
+    );
   }
 
   let body: unknown;
@@ -541,6 +537,13 @@ export async function POST(request: Request) {
     })
     .filter((entry): entry is DealSummary => entry !== null);
 
+  const updatedQuota = await getUserAiQuota(
+    user.id,
+    user.email,
+    Boolean(user.email_confirmed_at),
+    supabase
+  );
+
   return NextResponse.json(
     {
       plan: createdPlan,
@@ -549,6 +552,7 @@ export async function POST(request: Request) {
       deals: usedDealSummaries,
       lowDealsWarning,
       activeDealsCount: availableDeals.length,
+      quota: updatedQuota,
     },
     { status: 201 }
   );

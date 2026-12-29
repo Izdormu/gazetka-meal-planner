@@ -28,6 +28,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useLocale } from "@/components/i18n/locale-provider";
+import { QuotaBadge } from "@/components/quota/quota-badge";
 import { formatDaysCount } from "@/lib/i18n";
 import { normalizePlanMode } from "@/lib/modes";
 import { getStoreStapleById } from "@/lib/store-staples";
@@ -38,6 +39,7 @@ import type {
   ShoppingItemRow,
 } from "@/types/database";
 import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
+import type { UserAiQuota } from "@/types/quota";
 
 function formatPln(amount: number): string {
   return Number(amount).toFixed(2).replace(".", ",");
@@ -55,10 +57,13 @@ interface PlanViewerProps {
   plans: SavedPlanBundle[];
   selectedPlanId: string;
   dealsById: Record<string, DealSummary>;
+  quota: UserAiQuota | null;
+  onQuotaChange?: (quota: UserAiQuota) => void;
   onSelectPlan: (planId: string) => void;
   onPlanUpdated: (
     updatedBundle: SavedPlanBundle,
-    newDeals?: DealSummary[]
+    newDeals?: DealSummary[],
+    nextQuota?: UserAiQuota
   ) => void;
   onPlanDeleted: (planId: string) => void;
   onStartNewPlan: () => void;
@@ -68,6 +73,8 @@ export function PlanViewer({
   plans,
   selectedPlanId,
   dealsById,
+  quota,
+  onQuotaChange,
   onSelectPlan,
   onPlanUpdated,
   onPlanDeleted,
@@ -138,9 +145,14 @@ export function PlanViewer({
             meal?: MealRow;
             shoppingItems?: ShoppingItemRow[];
             deals?: DealSummary[];
+            quota?: UserAiQuota;
             error?: string;
           } | null)
         : null;
+
+      if (payload?.quota) {
+        onQuotaChange?.(payload.quota);
+      }
 
       if (response.status === 504 || response.status === 408) {
         setActionFeedback({
@@ -177,7 +189,8 @@ export function PlanViewer({
           meals: nextMeals,
           shoppingItems: payload.shoppingItems,
         },
-        payload.deals
+        payload.deals,
+        payload.quota
       );
 
       setActionFeedback({
@@ -285,6 +298,10 @@ export function PlanViewer({
     }
   }
 
+  const isSwapLimitReached = Boolean(
+    quota && !quota.isUnlimited && quota.swaps.remaining <= 0
+  );
+
   return (
     <div className="flex flex-col gap-4">
       {/* Header + New Plan / Delete Plan buttons */}
@@ -330,6 +347,21 @@ export function PlanViewer({
           </Button>
         </div>
       </div>
+
+      {quota && (
+        <div className="space-y-2">
+          <QuotaBadge quota={quota} variant="compact" />
+          {isSwapLimitReached && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
+            >
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{dict.quota.swapLimitReachedHint}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Inline Delete Plan Confirmation */}
       {confirmingDelete && (
@@ -682,7 +714,12 @@ export function PlanViewer({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={anyBusy}
+                      disabled={anyBusy || isSwapLimitReached}
+                      title={
+                        isSwapLimitReached
+                          ? dict.quota.swapLimitReachedHint
+                          : undefined
+                      }
                       onClick={() => handleSwapMeal(meal)}
                       className="h-9 text-xs"
                     >
