@@ -358,6 +358,7 @@ export async function POST(request: Request) {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const { response, model } = await generateContentWithFallback(ai, {
+      task: "generate_plan",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       config: {
         temperature: 0.25,
@@ -368,8 +369,8 @@ export async function POST(request: Request) {
         },
       },
       primaryTimeoutMs: 20_000,
-      fallbackTimeoutMs: 20_000,
-      lastFallbackTimeoutMs: 15_000,
+      fallbackTimeoutMs: 18_000,
+      lastFallbackTimeoutMs: 14_000,
     });
 
     await logAiUsage({

@@ -501,5 +501,44 @@ export const uaDictionary: Dictionary = {
     emptyUsers: "Немає зареєстрованих користувачів.",
     neverActive: "Без активності",
     loadFailed: "Не вдалося завантажити статистику AI.",
+    cascades: {
+      sectionTitle: "Каскади моделей AI і ручний перемикач",
+      sectionSubtitle:
+        "Розділені пули RPD без перетину моделей між завданнями.",
+      ptWindowNote:
+        "Лічильники RPD моделей скидаються щодня о 00:00 за тихоокеанським часом (America/Los_Angeles).",
+      tasks: {
+        parse_flyer: {
+          title: "Парсинг PDF / газеток",
+          description: "Окремий пул Vision/PDF (60 RPD).",
+        },
+        generate_plan: {
+          title: "Генерація меню",
+          description: "Окремий пул планів харчування (540 RPD).",
+        },
+        swap_meal: {
+          title: "Smart Swap",
+          description: "Швидкий пул замін + резерв Gemma (520 + 14 400 RPD).",
+        },
+      },
+      badges: {
+        auto: "Auto (Каскад)",
+        manualOverride: "Manual Override",
+        active: "Активна",
+        exhausted: "Вичерпано",
+        reserve: "Резерв",
+      },
+      selectorLabel: "Активна модель",
+      autoOption: "Auto (Каскад)",
+      customOption: "Власне ID моделі...",
+      customPlaceholder: "напр. gemini-3.5-flash",
+      applyCustomCta: "Застосувати",
+      savingCta: "Збереження...",
+      savedNotice: "Налаштування моделі збережено.",
+      saveFailed: "Не вдалося зберегти вибір моделі.",
+      rpdSuffix: "RPD",
+      poolTotalLabel: "Пул завдання",
+      customModelLabel: "Примусова модель (поза каскадом)",
+    },
   },
 };

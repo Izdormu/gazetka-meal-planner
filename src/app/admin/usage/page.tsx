@@ -11,19 +11,25 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { getAdminAiCascadeOverview } from "@/lib/admin/ai-settings";
 import { getAdminUsageReport } from "@/lib/admin/usage";
 import { requireAdminUser } from "@/lib/auth/admin";
 import { getDictionary } from "@/lib/i18n";
+import { getServerLocale } from "@/lib/i18n/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const dict = getDictionary("pl");
+const defaultDict = getDictionary("pl");
 
 export const metadata: Metadata = {
-  title: dict.adminUsage.pageTitle,
+  title: defaultDict.adminUsage.pageTitle,
 };
 
 async function AdminUsageGate() {
-  const auth = await requireAdminUser();
+  const [auth, locale] = await Promise.all([
+    requireAdminUser(),
+    getServerLocale(),
+  ]);
+  const dict = getDictionary(locale);
 
   if (auth.status === "unauthenticated") {
     redirect("/login?next=/admin/usage");
@@ -116,13 +122,20 @@ async function AdminUsageGate() {
     );
   }
 
-  const initialReport = await getAdminUsageReport(admin, {
-    period: "today",
-    sort: "tokens_desc",
-  });
+  const [initialReport, initialAiSettings] = await Promise.all([
+    getAdminUsageReport(admin, {
+      period: "today",
+      sort: "tokens_desc",
+    }),
+    getAdminAiCascadeOverview(admin),
+  ]);
 
   return (
-    <AdminUsageClient adminEmail={auth.email} initialReport={initialReport} />
+    <AdminUsageClient
+      adminEmail={auth.email}
+      initialReport={initialReport}
+      initialAiSettings={initialAiSettings}
+    />
   );
 }
 
@@ -135,6 +148,11 @@ export default function AdminUsagePage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="h-32 animate-pulse rounded-2xl bg-secondary" />
             <div className="h-32 animate-pulse rounded-2xl bg-secondary" />
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="h-72 animate-pulse rounded-2xl bg-secondary" />
+            <div className="h-72 animate-pulse rounded-2xl bg-secondary" />
+            <div className="h-72 animate-pulse rounded-2xl bg-secondary" />
           </div>
           <div className="h-72 animate-pulse rounded-2xl bg-secondary" />
         </div>

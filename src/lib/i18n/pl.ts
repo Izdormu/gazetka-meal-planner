@@ -507,5 +507,44 @@ export const plDictionary: Dictionary = {
     emptyUsers: "Brak zarejestrowanych użytkowników.",
     neverActive: "Brak aktywności",
     loadFailed: "Nie udało się pobrać statystyk zużycia AI.",
+    cascades: {
+      sectionTitle: "Kaskady modeli AI i przełącznik ręczny",
+      sectionSubtitle:
+        "Rozdzielone pule RPD bez nakładania się modeli między zadaniami.",
+      ptWindowNote:
+        "Liczniki RPD modeli zerują się codziennie o 00:00 czasu pacyficznego (America/Los_Angeles).",
+      tasks: {
+        parse_flyer: {
+          title: "Parsowanie PDF / gazetek",
+          description: "Dedykowana pula Vision/PDF (60 RPD).",
+        },
+        generate_plan: {
+          title: "Generowanie menu",
+          description: "Dedykowana pula planów posiłków (540 RPD).",
+        },
+        swap_meal: {
+          title: "Smart Swap",
+          description: "Szybka pula zamian + rezerwa Gemma (520 + 14 400 RPD).",
+        },
+      },
+      badges: {
+        auto: "Auto (Kaskada)",
+        manualOverride: "Manual Override",
+        active: "Aktywny",
+        exhausted: "Wyczerpany",
+        reserve: "Rezerwa",
+      },
+      selectorLabel: "Aktywny model",
+      autoOption: "Auto (Kaskada)",
+      customOption: "Własne ID modelu...",
+      customPlaceholder: "np. gemini-3.5-flash",
+      applyCustomCta: "Zastosuj",
+      savingCta: "Zapisywanie...",
+      savedNotice: "Zapisano ustawienie modelu.",
+      saveFailed: "Nie udało się zapisać wyboru modelu.",
+      rpdSuffix: "RPD",
+      poolTotalLabel: "Pula zadania",
+      customModelLabel: "Wymuszony model (spoza kaskady)",
+    },
   },
 };

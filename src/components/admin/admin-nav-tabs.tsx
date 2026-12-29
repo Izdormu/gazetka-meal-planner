@@ -3,11 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeft, BarChart3, FileText } from "lucide-react";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { Badge } from "@/components/ui/badge";
-import { getDictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-
-const dict = getDictionary("pl");
 
 interface AdminNavTabsProps {
   adminEmail: string;
@@ -15,27 +13,28 @@ interface AdminNavTabsProps {
   subtitle: string;
 }
 
-const ADMIN_TABS = [
-  {
-    id: "admin-tab-flyers",
-    href: "/admin/flyers",
-    label: dict.adminTabs.flyers,
-    icon: FileText,
-  },
-  {
-    id: "admin-tab-usage",
-    href: "/admin/usage",
-    label: dict.adminTabs.usage,
-    icon: BarChart3,
-  },
-] as const;
-
 export function AdminNavTabs({
   adminEmail,
   title,
   subtitle,
 }: AdminNavTabsProps) {
   const pathname = usePathname();
+  const { dict } = useLocale();
+
+  const adminTabs = [
+    {
+      id: "admin-tab-flyers",
+      href: "/admin/flyers",
+      label: dict.adminTabs.flyers,
+      icon: FileText,
+    },
+    {
+      id: "admin-tab-usage",
+      href: "/admin/usage",
+      label: dict.adminTabs.usage,
+      icon: BarChart3,
+    },
+  ] as const;
 
   return (
     <header className="space-y-4 border-b border-border pb-4">
@@ -67,7 +66,7 @@ export function AdminNavTabs({
         aria-label={dict.adminFlyers.eyebrow}
         className="grid grid-cols-2 gap-2 rounded-2xl bg-secondary/70 p-1.5 sm:inline-flex"
       >
-        {ADMIN_TABS.map(({ id, href, label, icon: Icon }) => {
+        {adminTabs.map(({ id, href, label, icon: Icon }) => {
           const isActive =
             pathname === href || pathname.startsWith(`${href}/`);
           return (

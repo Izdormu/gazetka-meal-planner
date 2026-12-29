@@ -399,5 +399,42 @@ export interface Dictionary {
     emptyUsers: string;
     neverActive: string;
     loadFailed: string;
+    cascades: {
+      sectionTitle: string;
+      sectionSubtitle: string;
+      ptWindowNote: string;
+      tasks: {
+        parse_flyer: {
+          title: string;
+          description: string;
+        };
+        generate_plan: {
+          title: string;
+          description: string;
+        };
+        swap_meal: {
+          title: string;
+          description: string;
+        };
+      };
+      badges: {
+        auto: string;
+        manualOverride: string;
+        active: string;
+        exhausted: string;
+        reserve: string;
+      };
+      selectorLabel: string;
+      autoOption: string;
+      customOption: string;
+      customPlaceholder: string;
+      applyCustomCta: string;
+      savingCta: string;
+      savedNotice: string;
+      saveFailed: string;
+      rpdSuffix: string;
+      poolTotalLabel: string;
+      customModelLabel: string;
+    };
   };
 }

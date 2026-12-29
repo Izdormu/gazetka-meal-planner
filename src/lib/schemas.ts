@@ -188,6 +188,23 @@ export const UserProfileFormSchema = z.object({
   language: AppLanguageSchema.optional(),
 });
 
+export const AiTaskSchema = z.enum([
+  "parse_flyer",
+  "generate_plan",
+  "swap_meal",
+]);
+
+export const UpdateAiTaskSettingSchema = z.object({
+  task: AiTaskSchema,
+  override_model: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[a-zA-Z0-9._-]+$/, "Invalid model ID")
+    .nullable(),
+});
+
 export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;
 export type ParsedDeal = z.infer<typeof ParsedDealSchema>;
 export type ParsedFlyerResponse = z.infer<typeof ParsedFlyerResponseSchema>;
@@ -201,3 +218,7 @@ export type SwapMealRequest = z.infer<typeof SwapMealRequestSchema>;
 export type CookTwoDaysRequest = z.infer<typeof CookTwoDaysRequestSchema>;
 export type SwappedMealOutput = z.infer<typeof SwappedMealOutputSchema>;
 export type UserProfileFormValues = z.infer<typeof UserProfileFormSchema>;
+export type AiTaskInput = z.infer<typeof AiTaskSchema>;
+export type UpdateAiTaskSettingInput = z.infer<
+  typeof UpdateAiTaskSettingSchema
+>;

@@ -17,11 +17,12 @@
 | **#9b** | `5d1e33a` | Sprint 4 — Interactive `/shopping` cart (live totals & toggles), Smart Swap (`POST /api/swap-meal`), Cook for 2 Days & per-user 24h rate limit | Done |
 | **#9b-fix** | `f53abd2` | Sprint 4 Fix — Whole-package unit parsing & math hardening, transparent `/shopping` breakdown, persistent selected plan, plan deletion & clearer `Powtórz na Dzień X` label | Done |
 | **#9b-fix2** | `997d8d0` | Sprint 4 Polish — Rename repeat button to `Powtórz jutro` & fix `/shopping` toggle race / mutual exclusion | Done |
-| **#10** | *(pending)* | Sprint 5 — PL/UA i18n switcher (`008_sprint5_language_and_days.sql`), 1–7 day plans, profile language sync & localized Google OAuth | Done |
+| **#10** | `60b9930` | Sprint 5 — PL/UA i18n switcher (`008_sprint5_language_and_days.sql`), 1–7 day plans, profile language sync & localized Google OAuth | Done |
+| **#10-cascade** | *(pending)* | Disjoint Task-Specific Model Cascades (`009_ai_task_settings.sql`), PT RPD Tracker & Admin Manual Model Switcher | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#10)
+## Summary of Latest Steps (#5–#10-cascade)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -81,6 +82,13 @@
 - Enabled **1–7 day plans** across `GeneratePlanRequestSchema`, `PlanGeneratorWizard` (`grid-cols-4 sm:grid-cols-7`), and `POST /api/generate-plan` (with 1-day Zero Waste prompt adaptation; `Powtórz jutro` stays hidden when `days_count === 1`).
 - Updated `POST /api/generate-plan` and `POST /api/swap-meal` prompts to generate meal titles & steps in Ukrainian when `UA` is selected while keeping Polish supermarket product names intact.
 - Preserved `DELETE /api/meal-plans/[id]` and inline delete confirmation (now localized PL/UA), ensured profile defaults pre-fill `/plan` wizard, and updated `/auth/callback` to handle both PKCE `code` (Google OAuth + Magic Link) and `token_hash` + `type` email OTP fallback.
+
+### Крок #10-cascade — Disjoint Task-Specific Model Cascades, PT RPD Tracker & Manual Model Switcher
+- Applied non-destructive `supabase/migrations/009_ai_task_settings.sql` on live Supabase (`icxlfmmbqahkxhobnxur`): created private `public.ai_task_settings` table (RLS enabled, `service_role` only, seeded `parse_flyer`, `generate_plan`, `swap_meal` with `override_model = NULL`) and index `idx_ai_usage_logs_model_created_at`.
+- Created client-safe `src/lib/ai/models.ts` defining 9 verified API model IDs with zero overlap across the 3 tasks (`parse_flyer`: `gemini-helium` / `gemini-4-hydrogen` / `gemini-3.8-flash` = 60 RPD; `generate_plan`: `gemini-3.6-flash` / `gemini-3-flash-preview` / `gemini-3.5-flash-lite` = 540 RPD; `swap_meal`: `gemini-3.1-flash-lite` / `gemini-2.5-flash-lite` / `gemma-4-31b-it` = 520 + 14,400 RPD), `isGemmaModel()`, and DST-safe `getPacificDayStartUtcIso()` (`00:00 America/Los_Angeles`).
+- Upgraded `generateContentWithFallback()` (`src/lib/ai/gemini.ts`) to accept `task: AiTask`, read `ai_task_settings` + PT-day `ai_usage_logs` counts (non-blocking `try/catch`), pre-filter exhausted models in Auto mode or try `override_model` first with fallback on failure, strip `thinkingConfig` for Gemma models, and enforce a `<= 52s` total wall-clock budget.
+- Wired `task` into `POST /api/parse-flyer` (PDF & image branches), `POST /api/generate-plan`, and `POST /api/swap-meal` (with markdown code-fence stripping before `JSON.parse`).
+- Added `src/lib/admin/ai-settings.ts`, admin-guarded `GET`/`PATCH /api/admin/ai-settings`, PL/UA i18n labels (`types.ts`, `pl.ts`, `ua.ts`), localized `AdminNavTabs`, and upgraded `/admin/usage` with 3 task cascade cards, PT-day RPD progress bars, `Active`/`Exhausted`/`Reserve` badges, `Manual Override` badge, instant-save model dropdown, and custom model ID input.
 
 ---
 

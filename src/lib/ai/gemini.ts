@@ -4,13 +4,32 @@ import type {
   GenerateContentResponse,
   GoogleGenAI,
 } from "@google/genai";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { Database } from "@/types/database";
+import {
+  AI_TASKS,
+  getModelDisplayLabel,
+  getPacificDayStartUtcIso,
+  isGemmaModel,
+  MODEL_DAILY_RPD_LIMITS,
+  MODEL_DISPLAY_LABELS,
+  TASK_MODEL_CASCADES,
+  type AiTask,
+} from "./models";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
+export {
+  AI_TASKS,
+  getModelDisplayLabel,
+  getPacificDayStartUtcIso,
+  isGemmaModel,
+  MODEL_DAILY_RPD_LIMITS,
+  MODEL_DISPLAY_LABELS,
+  TASK_MODEL_CASCADES,
+};
+export type { AiTask };
 
-export const DEFAULT_FALLBACK_GEMINI_MODELS = [
-  "gemini-3-flash-preview",
-  "gemini-3.1-flash-lite",
-] as const;
+export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
 
 /**
  * Resolves the primary Gemini model name from GEMINI_MODEL env var with a safe default.
@@ -20,89 +39,227 @@ export function getGeminiModel(): string {
 }
 
 /**
- * Returns the ordered, deduplicated Gemini model chain:
- * primary model (GEMINI_MODEL or gemini-3.5-flash) followed by fallback models
- * (comma-separated GEMINI_FALLBACK_MODELS or DEFAULT_FALLBACK_GEMINI_MODELS).
+ * Counts ai_usage_logs rows per model since 00:00 America/Los_Angeles
+ * (Google AI Free-Tier RPD reset window).
  */
-export function getGeminiModelChain(): string[] {
-  const primary = getGeminiModel();
-  const envFallbacks = process.env.GEMINI_FALLBACK_MODELS?.split(",")
-    .map((m) => m.trim())
-    .filter((m) => m.length > 0);
+export async function fetchPacificDayModelCounts(
+  admin: SupabaseClient<Database>,
+  cutoffIso: string = getPacificDayStartUtcIso()
+): Promise<Record<string, number>> {
+  const counts: Record<string, number> = {};
+  const pageSize = 1000;
 
-  const fallbacks =
-    envFallbacks && envFallbacks.length > 0
-      ? envFallbacks
-      : [...DEFAULT_FALLBACK_GEMINI_MODELS];
+  for (let offset = 0; offset < 20_000; offset += pageSize) {
+    const { data, error } = await admin
+      .from("ai_usage_logs")
+      .select("model")
+      .gte("created_at", cutoffIso)
+      .order("created_at", { ascending: false })
+      .range(offset, offset + pageSize - 1);
 
-  const seen = new Set<string>();
-  const chain: string[] = [];
+    if (error) {
+      throw new Error(`Failed to query PT model usage counts: ${error.message}`);
+    }
 
-  for (const model of [primary, ...fallbacks]) {
-    if (!seen.has(model)) {
-      seen.add(model);
-      chain.push(model);
+    if (!data || data.length === 0) {
+      break;
+    }
+
+    for (const row of data) {
+      const model = row.model?.trim();
+      if (!model) continue;
+      counts[model] = (counts[model] ?? 0) + 1;
+    }
+
+    if (data.length < pageSize) {
+      break;
     }
   }
 
-  return chain;
+  return counts;
+}
+
+type TaskRuntimeState = {
+  overrideModel: string | null;
+  todayCounts: Record<string, number>;
+};
+
+/**
+ * Reads per-task manual override and current PT-day RPD counts.
+ * Never throws so DB/config hiccups cannot block AI generation.
+ */
+async function readTaskRuntimeState(task: AiTask): Promise<TaskRuntimeState> {
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      return { overrideModel: null, todayCounts: {} };
+    }
+
+    const [settingResult, todayCounts] = await Promise.all([
+      admin
+        .from("ai_task_settings")
+        .select("override_model")
+        .eq("task", task)
+        .maybeSingle(),
+      fetchPacificDayModelCounts(admin),
+    ]);
+
+    if (settingResult.error) {
+      console.warn(
+        `[gemini] [${task}] Failed to read ai_task_settings:`,
+        settingResult.error.message
+      );
+    }
+
+    const rawOverride = settingResult.data?.override_model;
+    const overrideModel =
+      typeof rawOverride === "string" && rawOverride.trim().length > 0
+        ? rawOverride.trim()
+        : null;
+
+    return { overrideModel, todayCounts };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    console.warn(
+      `[gemini] [${task}] Unable to read task runtime state, proceeding with default cascade:`,
+      reason
+    );
+    return { overrideModel: null, todayCounts: {} };
+  }
+}
+
+function buildModelsToTry(
+  task: AiTask,
+  overrideModel: string | null,
+  todayCounts: Record<string, number>
+): string[] {
+  const cascade = [...TASK_MODEL_CASCADES[task]];
+  const nonExhaustedCascade = cascade.filter((model) => {
+    const limit = MODEL_DAILY_RPD_LIMITS[model];
+    if (limit === undefined) return true;
+    return (todayCounts[model] ?? 0) < limit;
+  });
+
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  const pushUnique = (model: string) => {
+    const trimmed = model.trim();
+    if (!trimmed || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    ordered.push(trimmed);
+  };
+
+  if (overrideModel) {
+    // Manual Override always tries the forced model first, bypassing local RPD pre-filter.
+    pushUnique(overrideModel);
+    for (const model of nonExhaustedCascade) {
+      pushUnique(model);
+    }
+    if (nonExhaustedCascade.length === 0 && cascade.length > 0) {
+      pushUnique(cascade[cascade.length - 1]);
+    }
+    return ordered;
+  }
+
+  // Auto mode: pre-filter locally exhausted models.
+  for (const model of nonExhaustedCascade) {
+    pushUnique(model);
+  }
+
+  if (ordered.length === 0 && cascade.length > 0) {
+    const lastResort = cascade[cascade.length - 1];
+    console.warn(
+      `[gemini] [${task}] All cascade models appear exhausted locally; attempting last-resort model "${lastResort}".`
+    );
+    pushUnique(lastResort);
+  }
+
+  return ordered;
 }
 
 export type FallbackGenerateOptions = {
+  task: AiTask;
   contents: GenerateContentParameters["contents"];
   config?: GenerateContentConfig;
   primaryTimeoutMs?: number;
   fallbackTimeoutMs?: number;
   lastFallbackTimeoutMs?: number;
+  totalBudgetMs?: number;
 };
 
 /**
- * Calls Gemini generateContent using the configured model chain with per-attempt
- * AbortSignal timeouts so a stalled or rate-limited primary model automatically
- * falls back before Vercel's 60s function limit triggers a 504 error.
+ * Calls Gemini generateContent using the task's strictly disjoint cascade
+ * (or admin manual override first) with PT-day RPD pre-filtering, Gemma-safe
+ * config handling, and per-attempt AbortSignal timeouts under a total <= 52s budget.
  */
 export async function generateContentWithFallback(
   ai: GoogleGenAI,
   params: FallbackGenerateOptions
 ): Promise<{ response: GenerateContentResponse; model: string }> {
-  const models = getGeminiModelChain();
-  const primaryTimeoutMs = params.primaryTimeoutMs ?? 20_000;
-  const fallbackTimeoutMs = params.fallbackTimeoutMs ?? 20_000;
-  const lastFallbackTimeoutMs = params.lastFallbackTimeoutMs ?? 15_000;
+  const { overrideModel, todayCounts } = await readTaskRuntimeState(params.task);
+  const modelsToTry = buildModelsToTry(params.task, overrideModel, todayCounts);
+
+  const totalBudgetMs = params.totalBudgetMs ?? 52_000;
+  const deadline = Date.now() + totalBudgetMs;
+
+  const fourPlusBudgets = [15_000, 14_000, 12_000, 11_000];
+  const standardBudgets = [
+    params.primaryTimeoutMs ?? 20_000,
+    params.fallbackTimeoutMs ?? 18_000,
+    params.lastFallbackTimeoutMs ?? 14_000,
+  ];
 
   let lastError: unknown;
 
-  for (let i = 0; i < models.length; i += 1) {
-    const model = models[i];
-    const timeoutMs =
-      i === 0
-        ? primaryTimeoutMs
-        : i === models.length - 1
-          ? lastFallbackTimeoutMs
-          : fallbackTimeoutMs;
+  for (let i = 0; i < modelsToTry.length; i += 1) {
+    const remainingBudgetMs = deadline - Date.now();
+    if (remainingBudgetMs < 4_000) {
+      console.warn(
+        `[gemini] [${params.task}] Stopping cascade early with ${remainingBudgetMs}ms left in budget.`
+      );
+      break;
+    }
+
+    const model = modelsToTry[i];
+    const desiredTimeoutMs =
+      modelsToTry.length >= 4
+        ? (fourPlusBudgets[i] ?? 11_000)
+        : i === 0
+          ? standardBudgets[0]
+          : i === modelsToTry.length - 1
+            ? standardBudgets[2]
+            : standardBudgets[1];
+    const timeoutMs = Math.min(desiredTimeoutMs, remainingBudgetMs);
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort(
-        new Error(`Gemini model ${model} timed out after ${timeoutMs}ms`)
+        new Error(
+          `Gemini model ${model} (${params.task}) timed out after ${timeoutMs}ms`
+        )
       );
     }, timeoutMs);
+
+    const attemptConfig: GenerateContentConfig = {
+      ...params.config,
+      abortSignal: controller.signal,
+    };
+    if (isGemmaModel(model)) {
+      delete attemptConfig.thinkingConfig;
+    }
 
     try {
       const response = await ai.models.generateContent({
         model,
         contents: params.contents,
-        config: {
-          ...params.config,
-          abortSignal: controller.signal,
-        },
+        config: attemptConfig,
       });
       return { response, model };
     } catch (err) {
       lastError = err;
       const reason = err instanceof Error ? err.message : String(err);
       console.warn(
-        `[gemini] Model "${model}" failed, trying fallback if available:`,
+        `[gemini] [${params.task}] Model "${model}" failed, trying next fallback if available:`,
         reason
       );
     } finally {
@@ -112,5 +269,7 @@ export async function generateContentWithFallback(
 
   throw lastError instanceof Error
     ? lastError
-    : new Error("All Gemini models in fallback chain failed.");
+    : new Error(
+        `All Gemini models in "${params.task}" cascade failed or timed out.`
+      );
 }

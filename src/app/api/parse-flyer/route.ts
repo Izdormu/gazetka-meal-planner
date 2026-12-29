@@ -322,6 +322,7 @@ export async function POST(request: Request) {
 
       const filePart = createPartFromUri(activeFile.uri, activeFile.mimeType);
       const { response, model } = await generateContentWithFallback(ai, {
+        task: "parse_flyer",
         contents: [
           {
             role: "user",
@@ -340,8 +341,8 @@ export async function POST(request: Request) {
           },
         },
         primaryTimeoutMs: 20_000,
-        fallbackTimeoutMs: 20_000,
-        lastFallbackTimeoutMs: 15_000,
+        fallbackTimeoutMs: 18_000,
+        lastFallbackTimeoutMs: 14_000,
       });
 
       await logAiUsage({
@@ -428,6 +429,7 @@ export async function POST(request: Request) {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const { response, model } = await generateContentWithFallback(ai, {
+      task: "parse_flyer",
       contents: [
         {
           role: "user",
@@ -446,8 +448,8 @@ export async function POST(request: Request) {
         },
       },
       primaryTimeoutMs: 20_000,
-      fallbackTimeoutMs: 20_000,
-      lastFallbackTimeoutMs: 15_000,
+      fallbackTimeoutMs: 18_000,
+      lastFallbackTimeoutMs: 14_000,
     });
 
     await logAiUsage({

@@ -139,6 +139,14 @@ export type AiUsageLogRow = {
   created_at: string;
 };
 
+export type AiTaskType = "parse_flyer" | "generate_plan" | "swap_meal";
+
+export type AiTaskSettingRow = {
+  task: AiTaskType;
+  override_model: string | null;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -354,6 +362,20 @@ export type Database = {
           output_tokens?: number;
           total_tokens?: number;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      ai_task_settings: {
+        Row: AiTaskSettingRow;
+        Insert: {
+          task: AiTaskType;
+          override_model?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          task?: AiTaskType;
+          override_model?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };

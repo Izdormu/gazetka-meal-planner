@@ -455,6 +455,7 @@ export async function POST(request: Request) {
   try {
     const ai = new GoogleGenAI({ apiKey });
     const { response, model } = await generateContentWithFallback(ai, {
+      task: "swap_meal",
       contents: [{ role: "user", parts: [{ text: promptParts.join("\n") }] }],
       config: {
         temperature: 0.4,
@@ -465,8 +466,8 @@ export async function POST(request: Request) {
         },
       },
       primaryTimeoutMs: 20_000,
-      fallbackTimeoutMs: 20_000,
-      lastFallbackTimeoutMs: 15_000,
+      fallbackTimeoutMs: 18_000,
+      lastFallbackTimeoutMs: 14_000,
     });
 
     await logAiUsage({
@@ -484,7 +485,12 @@ export async function POST(request: Request) {
       );
     }
 
-    decoded = JSON.parse(rawText);
+    const cleanedText = rawText
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+
+    decoded = JSON.parse(cleanedText);
   } catch (err) {
     console.error("[swap-meal] Gemini generation failed:", err);
     return NextResponse.json(
