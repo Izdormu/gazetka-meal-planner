@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -161,12 +161,42 @@ export function ShoppingShell({
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Sync cleanly when router.refresh() returns fresh server props.
+  // Refs read/written strictly inside event handlers & effects (latest-wins race guard).
+  const requestSeqRef = useRef<Record<string, number>>({});
+  const inFlightItemsRef = useRef<Set<string>>(new Set());
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Sync cleanly when router.refresh() returns fresh server props without clobbering active toggles.
   if (initialPlans !== prevInitialPlans) {
     setPrevInitialPlans(initialPlans);
-    setPlans(initialPlans);
+    setPlans((currentPlans) => {
+      const localItemsById = new Map<string, ShoppingItemRow>();
+      for (const bundle of currentPlans) {
+        for (const row of bundle.shoppingItems) {
+          if (pendingItemIds[row.id]) {
+            localItemsById.set(row.id, row);
+          }
+        }
+      }
+      if (localItemsById.size === 0) {
+        return initialPlans;
+      }
+      return initialPlans.map((bundle) => ({
+        ...bundle,
+        shoppingItems: bundle.shoppingItems.map((row) => {
+          const pendingLocal = localItemsById.get(row.id);
+          return pendingLocal
+            ? {
+                ...row,
+                is_bought: pendingLocal.is_bought,
+                already_at_home: pendingLocal.already_at_home,
+              }
+            : row;
+        }),
+      }));
+    });
     setSelectedPlanId((current) =>
-      resolveValidPlanId(initialPlans, initialSelectedPlanId || current)
+      resolveValidPlanId(initialPlans, current || initialSelectedPlanId)
     );
   }
 
@@ -180,6 +210,15 @@ export function ShoppingShell({
       persistSelectedPlanId(selectedPlanId);
     }
   }, [selectedPlanId]);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const activeBundle =
     plans.find((entry) => entry.plan.id === selectedPlanId) ?? plans[0];
@@ -289,6 +328,7 @@ export function ShoppingShell({
     let alreadyAtHomeTotal = 0;
     let savingsTotal = 0;
     let boughtCount = 0;
+    let toBuyCount = 0;
 
     for (const item of activeBundle.shoppingItems) {
       const unitPrice = getItemUnitPrice(item, dealsById);
@@ -297,13 +337,13 @@ export function ShoppingShell({
         item.packages_count;
       const lineTotal = unitPrice * pkgCount;
 
-      if (item.is_bought) {
-        boughtCount += 1;
-      }
-
       if (item.already_at_home) {
         alreadyAtHomeTotal += lineTotal;
       } else {
+        toBuyCount += 1;
+        if (item.is_bought) {
+          boughtCount += 1;
+        }
         checkoutTotal += lineTotal;
         savingsTotal += getItemUnitSavings(item, dealsById) * pkgCount;
       }
@@ -314,7 +354,7 @@ export function ShoppingShell({
       alreadyAtHomeTotal,
       savingsTotal,
       boughtCount,
-      totalCount: activeBundle.shoppingItems.length,
+      totalCount: toBuyCount,
     };
   }, [activeBundle, dealsById, itemMetricsById]);
 
@@ -348,6 +388,18 @@ export function ShoppingShell({
     setErrorMessage(null);
   }
 
+  function scheduleDebouncedRefresh() {
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      if (inFlightItemsRef.current.size === 0) {
+        router.refresh();
+      }
+    }, 1200);
+  }
+
   async function toggleItemFlag(
     item: ShoppingItemRow,
     field: "is_bought" | "already_at_home"
@@ -355,18 +407,36 @@ export function ShoppingShell({
     if (!activeBundle) return;
     setErrorMessage(null);
 
-    const nextValue = !item[field];
-    const previousValue = item[field];
+    if (refreshTimerRef.current) {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
 
-    // Optimistic update
+    const previousFlags = {
+      is_bought: item.is_bought,
+      already_at_home: item.already_at_home,
+    };
+    const nextValue = !item[field];
+    // Mutually exclusive: activating one flag clears the other in a single click.
+    const patch: { is_bought?: boolean; already_at_home?: boolean } = nextValue
+      ? field === "is_bought"
+        ? { is_bought: true, already_at_home: false }
+        : { already_at_home: true, is_bought: false }
+      : { [field]: false };
+
+    const seq = (requestSeqRef.current[item.id] ?? 0) + 1;
+    requestSeqRef.current[item.id] = seq;
+    inFlightItemsRef.current.add(item.id);
     setPendingItemIds((prev) => ({ ...prev, [item.id]: true }));
+
+    // Optimistic update (buttons remain enabled so rapid taps always register).
     setPlans((prev) =>
       prev.map((bundle) => {
         if (bundle.plan.id !== activeBundle.plan.id) return bundle;
         return {
           ...bundle,
           shoppingItems: bundle.shoppingItems.map((row) =>
-            row.id === item.id ? { ...row, [field]: nextValue } : row
+            row.id === item.id ? { ...row, ...patch } : row
           ),
         };
       })
@@ -376,7 +446,7 @@ export function ShoppingShell({
       const response = await fetch(`/api/shopping-items/${item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [field]: nextValue }),
+        body: JSON.stringify(patch),
       });
 
       const payload = (await response.json().catch(() => null)) as {
@@ -388,40 +458,50 @@ export function ShoppingShell({
         throw new Error(payload?.error || dict.shopping.updateFailed);
       }
 
-      setPlans((prev) =>
-        prev.map((bundle) => {
-          if (bundle.plan.id !== activeBundle.plan.id) return bundle;
-          return {
-            ...bundle,
-            shoppingItems: bundle.shoppingItems.map((row) =>
-              row.id === item.id ? payload.item! : row
-            ),
-          };
-        })
-      );
-      router.refresh();
+      // Only apply if this is still the latest request for this item.
+      if (requestSeqRef.current[item.id] === seq) {
+        setPlans((prev) =>
+          prev.map((bundle) => {
+            if (bundle.plan.id !== activeBundle.plan.id) return bundle;
+            return {
+              ...bundle,
+              shoppingItems: bundle.shoppingItems.map((row) =>
+                row.id === item.id ? payload.item! : row
+              ),
+            };
+          })
+        );
+      }
     } catch (err) {
-      // Roll back optimistic change
-      setPlans((prev) =>
-        prev.map((bundle) => {
-          if (bundle.plan.id !== activeBundle.plan.id) return bundle;
-          return {
-            ...bundle,
-            shoppingItems: bundle.shoppingItems.map((row) =>
-              row.id === item.id ? { ...row, [field]: previousValue } : row
-            ),
-          };
-        })
-      );
-      setErrorMessage(
-        err instanceof Error ? err.message : dict.shopping.updateFailed
-      );
+      // Only roll back if no newer tap superseded this request.
+      if (requestSeqRef.current[item.id] === seq) {
+        setPlans((prev) =>
+          prev.map((bundle) => {
+            if (bundle.plan.id !== activeBundle.plan.id) return bundle;
+            return {
+              ...bundle,
+              shoppingItems: bundle.shoppingItems.map((row) =>
+                row.id === item.id ? { ...row, ...previousFlags } : row
+              ),
+            };
+          })
+        );
+        setErrorMessage(
+          err instanceof Error ? err.message : dict.shopping.updateFailed
+        );
+      }
     } finally {
-      setPendingItemIds((prev) => {
-        const next = { ...prev };
-        delete next[item.id];
-        return next;
-      });
+      if (requestSeqRef.current[item.id] === seq) {
+        inFlightItemsRef.current.delete(item.id);
+        setPendingItemIds((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+        if (inFlightItemsRef.current.size === 0) {
+          scheduleDebouncedRefresh();
+        }
+      }
     }
   }
 
@@ -635,7 +715,6 @@ export function ShoppingShell({
                   const usedInMeals = metrics?.mealUsages ?? [];
                   const unitPrice = getItemUnitPrice(item, dealsById);
                   const lineTotal = unitPrice * displayPackagesCount;
-                  const isPending = Boolean(pendingItemIds[item.id]);
                   const isDimmed = item.is_bought || item.already_at_home;
 
                   const packageBreakdown =
@@ -727,16 +806,15 @@ export function ShoppingShell({
                           </div>
                         )}
 
-                        {/* Two persisted toggles */}
+                        {/* Two mutually exclusive persisted toggles (never disabled mid-flight) */}
                         <div className="grid grid-cols-2 gap-2 pt-0.5">
                           <button
                             id={`shopping-bought-${item.id}`}
                             type="button"
-                            disabled={isPending}
                             aria-pressed={item.is_bought}
                             onClick={() => toggleItemFlag(item, "is_bought")}
                             className={cn(
-                              "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60",
+                              "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors cursor-pointer",
                               item.is_bought
                                 ? "border-primary bg-primary text-primary-foreground"
                                 : "border-border bg-card text-foreground hover:bg-secondary"
@@ -749,13 +827,12 @@ export function ShoppingShell({
                           <button
                             id={`shopping-home-${item.id}`}
                             type="button"
-                            disabled={isPending}
                             aria-pressed={item.already_at_home}
                             onClick={() =>
                               toggleItemFlag(item, "already_at_home")
                             }
                             className={cn(
-                              "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60",
+                              "inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors cursor-pointer",
                               item.already_at_home
                                 ? "border-savings bg-savings-soft text-savings"
                                 : "border-border bg-card text-foreground hover:bg-secondary"

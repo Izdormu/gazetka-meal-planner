@@ -15,11 +15,12 @@
 | **#9a** | `ce14611` | Pre-Sprint 4 Fix — `thinkingBudget: 0` (504 timeout fix), AirFryer prompt refinement, optional store staples (`007_shopping_items_staples.sql`) & low-deals guard | Done |
 | **#9a-fix** | `38e893e` | Gemini Resilience — Keep `gemini-3.5-flash` primary (20s timeout) with automatic fallback chain (`gemini-3-flash-preview` → `gemini-3.1-flash-lite`) | Done |
 | **#9b** | `5d1e33a` | Sprint 4 — Interactive `/shopping` cart (live totals & toggles), Smart Swap (`POST /api/swap-meal`), Cook for 2 Days & per-user 24h rate limit | Done |
-| **#9b-fix** | *(pending)* | Sprint 4 Fix — Whole-package unit parsing & math hardening, transparent `/shopping` breakdown, persistent selected plan, plan deletion & clearer `Powtórz na Dzień X` label | Done |
+| **#9b-fix** | `f53abd2` | Sprint 4 Fix — Whole-package unit parsing & math hardening, transparent `/shopping` breakdown, persistent selected plan, plan deletion & clearer `Powtórz na Dzień X` label | Done |
+| **#9b-fix2** | *(pending)* | Sprint 4 Polish — Rename repeat button to `Powtórz jutro` & fix `/shopping` toggle race / mutual exclusion | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#9b-fix)
+## Summary of Latest Steps (#5–#9b-fix2)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -61,12 +62,16 @@
 - Added per-user 24h rate limit (max 5 generated plans / 24h, HTTP `429`, bypassed for confirmed `ADMIN_EMAIL`) to `POST /api/generate-plan`.
 - Added Polish copy in `src/lib/i18n/types.ts` and `src/lib/i18n/pl.ts`. No new SQL migration needed (`001`–`007` already support everything).
 
-### Крок #9b-fix — Whole-Package Math Hardening, Persistent Selected Plan, Plan Deletion & Repeat Label
+### Крок #9b-fix (`f53abd2`) — Whole-Package Math Hardening, Persistent Selected Plan, Plan Deletion & Repeat Label
 - **Root cause found against live DB:** Plan `5b5f55b7` actually stored `180 g` → `2 opak.` for `Szynka 120 g`, but tapping the bottom `Koszyk` tab opened `/shopping` without `?plan=`, falling back to the newest plan (`2c16999c`, where `Szynka` was `60 g` → `1 opak.`), and mutations on `/plan` lacked `router.refresh()`.
 - Hardened `src/lib/meal-plan-calculator.ts` with `parseQuantityFromText()`, `resolvePackageWeightG()`, `resolveIngredientAmountG()`, and `total_required_g` (supports Polish commas, `kg`/`g`/`l`/`ml`, multipacks like `2x120 g`, parenthetical amounts like `3 plasterki (60 g)`, generic `1 opak.` fallback to product name, never deduplicating meals by title). Verified with `scripts/verify-package-math.ts`.
 - Added `src/lib/selected-plan.ts` (cookie + `localStorage`) read by `/plan` and `/shopping` Server Components and synced on selection/generation/update/deletion + `router.refresh()`, so the selected plan stays consistent everywhere.
 - Added `DELETE /api/meal-plans/[id]` (RLS-scoped owner deletion, cascades `meals` & `shopping_items`) with inline confirmation card in `PlanViewer`.
 - Updated repeat button copy from `Gotuj na 2 dni` to **`Powtórz na Dzień X`** and added transparent breakdown badge in `/shopping` (`2 opak. • łącznie 180 g (1 opak. = 120 g)`).
+
+### Крок #9b-fix2 — Repeat Button Copy & Shopping Cart Toggle Race / Mutual Exclusion
+- Renamed repeat button copy to **`Powtórz jutro`** in `src/lib/i18n/pl.ts` and `src/components/plan/plan-viewer.tsx`.
+- Fixed `/shopping` toggles (`src/components/shopping/shopping-shell.tsx`): made `W koszyku` (`is_bought`) and `Mam już w domu` (`already_at_home`) mutually exclusive in a single click, removed `disabled={isPending}` button lockout, added per-item sequence numbers (`requestSeqRef`) so stale `PATCH` responses never overwrite newer taps, debounced `router.refresh()` (1.2s after all in-flight toggles settle), preserved pending local flags across prop sync, prioritized `current` selected plan ID over URL param, and adjusted the header progress counter denominator to exclude `already_at_home` items.
 
 ---
 

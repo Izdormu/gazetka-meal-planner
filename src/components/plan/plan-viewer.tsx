@@ -715,7 +715,7 @@ export function PlanViewer({
                         <span>
                           {isCopying
                             ? dict.planView.cookingTwoDaysCta
-                            : `${dict.planView.cookTwoDaysCta} ${dict.planView.dayPrefix} ${meal.day_number + 1}`}
+                            : dict.planView.cookTwoDaysCta}
                         </span>
                       </Button>
                     )}

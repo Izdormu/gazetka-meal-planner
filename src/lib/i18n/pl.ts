@@ -176,7 +176,7 @@ export const plDictionary: Dictionary = {
     hideStepsCta: "Ukryj przepis",
     swapMealCta: "Zamień danie",
     swappingMealCta: "Zamieniam...",
-    cookTwoDaysCta: "Powtórz na",
+    cookTwoDaysCta: "Powtórz jutro",
     cookingTwoDaysCta: "Powtarzam...",
     swappedSuccess: "Danie zostało zamienione, a koszyk i paragon przeliczone.",
     cookTwoDaysSuccessPrefix: "Powtórzono danie na",
