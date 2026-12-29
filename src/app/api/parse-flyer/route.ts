@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { createPartFromUri, GoogleGenAI } from "@google/genai";
+import { createPartFromUri, type GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import {
+  createGeminiClient,
   generateContentSingleModel,
   generateContentWithFallback,
   resolveTaskCascadeCandidates,
@@ -398,7 +399,7 @@ export async function POST(request: Request) {
       singleAttempt && parsedJson.data.geminiFile
         ? parsedJson.data.geminiFile
         : null;
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = createGeminiClient(apiKey);
     const admin = "storagePath" in parsedJson.data ? createAdminClient() : null;
     const storagePathToClean =
       "storagePath" in parsedJson.data ? parsedJson.data.storagePath : null;
@@ -721,7 +722,7 @@ export async function POST(request: Request) {
       remainingModelsCount = Math.max(0, candidates.length - 1);
     }
 
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = createGeminiClient(apiKey);
     const elapsedMs = Date.now() - requestStartedAt;
     const contents = [
       {

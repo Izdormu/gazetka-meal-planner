@@ -1,9 +1,9 @@
 import {
+  GoogleGenAI,
   ThinkingLevel,
   type GenerateContentConfig,
   type GenerateContentParameters,
   type GenerateContentResponse,
-  type GoogleGenAI,
 } from "@google/genai";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -33,6 +33,18 @@ export {
 export type { AiTask };
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.6-flash";
+
+/**
+ * Instantiates the GoogleGenAI client pinned to API version `v1beta` so both
+ * stable models, `-preview` models (gemini-3-flash-preview,
+ * gemini-3.1-flash-lite-preview), and Gemini Files API are always supported.
+ */
+export function createGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { apiVersion: "v1beta" },
+  });
+}
 
 /**
  * Resolves the primary Gemini model name from GEMINI_MODEL env var with a safe default.
@@ -291,11 +303,26 @@ export async function resolveTaskCascadeCandidates(
   return filtered.slice(offset);
 }
 
+const MINIMAL_THINKING_MODELS = new Set([
+  "gemini-4-helium",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-3-flash-preview",
+]);
+
+const LOW_THINKING_MODELS = new Set([
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+]);
+
 /**
  * Normalizes thinkingConfig per model family:
  * - Gemma models reject thinkingConfig entirely, so strip it.
- * - gemini-4-helium accepts ThinkingLevel.MINIMAL (and stalls on thinkingBudget: 0).
- * - gemini-4-hydrogen and gemini-3.8-flash reject MINIMAL with 400 and accept LOW.
+ * - Flash-lite, gemini-3-flash-preview, and gemini-4-helium require or respond
+ *   fastest to ThinkingLevel.MINIMAL (gemini-3.5-flash-lite rejects thinkingBudget: 0 with 400).
+ * - gemini-4-hydrogen, gemini-3.8-flash, and gemini-3.6-flash use ThinkingLevel.LOW.
  * - Other Gemini models keep thinkingBudget: 0 as configured.
  */
 function applyModelThinkingConfig(
@@ -311,14 +338,11 @@ function applyModelThinkingConfig(
   }
 
   if (attemptConfig.thinkingConfig?.thinkingBudget === 0) {
-    if (normalizedModel === "gemini-4-helium") {
+    if (MINIMAL_THINKING_MODELS.has(normalizedModel)) {
       attemptConfig.thinkingConfig = {
         thinkingLevel: ThinkingLevel.MINIMAL,
       };
-    } else if (
-      normalizedModel === "gemini-4-hydrogen" ||
-      normalizedModel === "gemini-3.8-flash"
-    ) {
+    } else if (LOW_THINKING_MODELS.has(normalizedModel)) {
       attemptConfig.thinkingConfig = {
         thinkingLevel: ThinkingLevel.LOW,
       };

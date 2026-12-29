@@ -26,11 +26,12 @@
 | **#10-flyers-retry** | `10ff052` | Full ~56s per-model parse window (`singleAttempt`) + automatic client-orchestrated fallback retry loop | Done |
 | **#10-flyers-diag** | `5090624` | Live log diagnosis: replace 404 models (`gemini-4-helium`, `gemini-3.1-flash-lite-preview`), `thinkingLevel` fix, Gemini file reuse across retries & transparent reason/timer UI | Done |
 | **#10-flyers-sources** | `1567035` | Compact collapsible Quick Flyer PDF Sources card on `/admin/flyers` (`src/lib/flyers/sources.ts`, PL/UA) | Done |
-| **#12** | *(pending)* | Quick-add promo fruits & extra flyer deals on `/shopping` (`012_shopping_items_manual.sql`, protected manual items, CRUD APIs, PL/UA UI) | Done |
+| **#12** | `fd522d6` | Quick-add promo fruits & extra flyer deals on `/shopping` (`012_shopping_items_manual.sql`, protected manual items, CRUD APIs, PL/UA UI) | Done |
+| **#12-fix** | *(pending)* | Fix `generate_plan` failure: pin `@google/genai` client to `v1beta` (`-preview` models) + `ThinkingLevel.MINIMAL` for Flash-Lite/3-Flash/4-Helium & `LOW` for 3.6/3.8/4-Hydrogen | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#12)
+## Summary of Latest Steps (#5–#12-fix)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -139,12 +140,21 @@
 - Added localized PL/UA `adminFlyers.quickSources` labels (`types.ts`, `pl.ts`, `ua.ts`).
 - Rendered a compact collapsible 2-column card right above the upload/import form in `admin-flyers-client.tsx` with `target="_blank" rel="noopener noreferrer"`, `ExternalLink` icons, `PDF`/`Oficjalne` badges, and active store highlighting synced with the form selector.
 
-### Крок #12 — Quick-Add Promo Fruits & Extra Flyer Deals on `/shopping`
+### Крок #12 (`fd522d6`) — Quick-Add Promo Fruits & Extra Flyer Deals on `/shopping`
 - Created and applied non-destructive `supabase/migrations/012_shopping_items_manual.sql` on live Supabase (`icxlfmmbqahkxhobnxur`): added `is_manual boolean not null default false` + index `idx_shopping_items_plan_manual` on `public.shopping_items`.
 - Added client-safe `src/lib/flyers/produce-filter.ts` (`isFruitDeal`, `isProduceDeal`, `sortProduceDeals`, `formatPackageWeightUnit`, `getDiscountPercent`).
 - Updated `src/types/database.ts`, `src/lib/schemas.ts` (`AddManualShoppingItemSchema`, extended `UpdateShoppingItemSchema` with `packages_count` 1..20), and `src/lib/plan-recalculate.ts` (added `syncMealPlanTotals()`, strictly preserved `is_manual = true` rows across Smart Swap and `Powtórz jutro`, prevented `shopping_items_plan_deal_unique` collisions).
 - Added authenticated RLS `POST /api/shopping-items/manual`, extended `PATCH /api/shopping-items/[id]` for manual `packages_count`, and added `DELETE /api/shopping-items/[id]` strictly for owned `is_manual = true` rows (all syncing `meal_plans` totals).
 - Updated `src/app/(app)/shopping/page.tsx` to load active flyer deals (`Europe/Warsaw`), added PL/UA `shopping.quickAdd` copy, and upgraded `src/components/shopping/shopping-shell.tsx` with the collapsible **"Promocyjne owoce i dodatki z gazetki" / "Акційні фрукти та додатки з газетки"** card (`Owoce i warzywa` | `Wszystkie promocje` + search) and manual item controls (`Dodatek / Przekąska` badge, `- / +` stepper, `×` remove).
+
+### Крок #12-fix — Pin `@google/genai` to `v1beta` & Complete `ThinkingLevel` Mapping
+- **Root cause (Vercel prod logs `dpl_4FMyYPrh8bwsZi5gMFUfZMUoQbxY`, `17:28:16 UTC`):**
+  - `gemini-3.6-flash` returned `503 UNAVAILABLE` ("high demand").
+  - `gemini-3-flash-preview` returned **`404 NOT_FOUND`** on default API version **`v1`** (`-preview` models require **`v1beta`**, also affecting `gemini-3.1-flash-lite-preview` in `swap_meal`).
+  - `gemini-3.5-flash-lite` returned **`400 INVALID_ARGUMENT`** because it rejects `thinkingBudget: 0` and requires `ThinkingLevel.MINIMAL`.
+- Added `createGeminiClient(apiKey)` in `src/lib/ai/gemini.ts` pinned to `httpOptions: { apiVersion: "v1beta" }` and switched all 3 AI routes (`generate-plan`, `swap-meal`, `parse-flyer`).
+- Expanded `applyModelThinkingConfig()` with `MINIMAL_THINKING_MODELS` (`gemini-4-helium`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-flash-lite-preview`, `gemini-3-flash-preview`) and `LOW_THINKING_MODELS` (`gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`), verified live via `@google/genai` SDK (`491ms–2221ms`, `200 OK`).
+- Added markdown code-fence stripping before `JSON.parse()` in `POST /api/generate-plan`.
 
 ---
 

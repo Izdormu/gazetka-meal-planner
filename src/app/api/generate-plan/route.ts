@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
-import { generateContentWithFallback } from "@/lib/ai/gemini";
+import {
+  createGeminiClient,
+  generateContentWithFallback,
+} from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
 import { getDictionary } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n/server";
@@ -352,7 +354,7 @@ export async function POST(request: Request) {
 
   let decoded: unknown;
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    const ai = createGeminiClient(apiKey);
     const { response, model } = await generateContentWithFallback(ai, {
       task: "generate_plan",
       contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -384,7 +386,11 @@ export async function POST(request: Request) {
       );
     }
 
-    decoded = JSON.parse(rawText);
+    const cleaned = rawText
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    decoded = JSON.parse(cleaned);
   } catch (err) {
     console.error("[generate-plan] Gemini generation failed:", err);
     return NextResponse.json(
