@@ -176,6 +176,7 @@ export function AdminFlyersClient({
   const rowCounterRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const isPublishingRef = useRef(false);
 
   const [store, setStore] = useState<StoreSlug>("biedronka");
   const [sourcesExpanded, setSourcesExpanded] = useState(true);
@@ -190,6 +191,7 @@ export function AdminFlyersClient({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingFlyerId, setDeletingFlyerId] = useState<string | null>(null);
   const [editingFlyerId, setEditingFlyerId] = useState<string | null>(null);
+  const [editStore, setEditStore] = useState<StoreSlug>("biedronka");
   const [editValidFrom, setEditValidFrom] = useState("");
   const [editValidTo, setEditValidTo] = useState("");
   const [savingDatesFlyerId, setSavingDatesFlyerId] = useState<string | null>(
@@ -210,6 +212,18 @@ export function AdminFlyersClient({
     flyerId: string;
     insertedCount: number;
   } | null>(null);
+
+  function clearUploadInputs() {
+    setPdfFile(null);
+    setPdfUrl("");
+    setFiles([]);
+    if (pdfInputRef.current) {
+      pdfInputRef.current.value = "";
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
 
   function nextRowKey(): string {
     rowCounterRef.current += 1;
@@ -362,6 +376,7 @@ export function AdminFlyersClient({
           );
           setParsedWithModel(payload.model ?? null);
           setParseStatusText(null);
+          clearUploadInputs();
           return;
         }
 
@@ -593,6 +608,7 @@ export function AdminFlyersClient({
   }
 
   async function handlePublish() {
+    if (isPublishingRef.current) return;
     setErrorMessage(null);
     setPublishResult(null);
 
@@ -632,6 +648,7 @@ export function AdminFlyersClient({
       return;
     }
 
+    isPublishingRef.current = true;
     setIsPublishing(true);
     try {
       const response = await fetch("/api/flyers/publish", {
@@ -675,10 +692,14 @@ export function AdminFlyersClient({
         flyerId: payload.flyer.id,
         insertedCount,
       });
+      setRows([]);
+      setParsedWithModel(null);
+      clearUploadInputs();
       router.refresh();
     } catch {
       setErrorMessage(dict.adminFlyers.errors.publishFailed);
     } finally {
+      isPublishingRef.current = false;
       setIsPublishing(false);
     }
   }
@@ -730,6 +751,7 @@ export function AdminFlyersClient({
     setEditDatesError(null);
     setListNotice(null);
     setEditingFlyerId(flyer.id);
+    setEditStore(flyer.store);
     setEditValidFrom(flyer.valid_from);
     setEditValidTo(flyer.valid_to);
   }
@@ -757,6 +779,7 @@ export function AdminFlyersClient({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          store: editStore,
           valid_from: editValidFrom,
           valid_to: editValidTo,
         }),
@@ -764,6 +787,7 @@ export function AdminFlyersClient({
       const payload = (await response.json().catch(() => null)) as {
         flyer?: {
           id: string;
+          store: StoreSlug;
           valid_from: string;
           valid_to: string;
           is_expired: boolean;
@@ -785,6 +809,7 @@ export function AdminFlyersClient({
             item.id === updated.id
               ? {
                   ...item,
+                  store: updated.store,
                   valid_from: updated.valid_from,
                   valid_to: updated.valid_to,
                   is_expired: updated.is_expired,
@@ -865,10 +890,9 @@ export function AdminFlyersClient({
   const expiredTotalCount = flyers.filter((item) => item.is_expired).length;
 
   function resetForAnotherFlyer() {
-    setPdfFile(null);
-    setPdfUrl("");
-    setFiles([]);
+    clearUploadInputs();
     setRows([]);
+    setParsedWithModel(null);
     setPublishResult(null);
     setErrorMessage(null);
   }
@@ -2037,6 +2061,46 @@ export function AdminFlyersClient({
 
                     {isEditingDates && (
                       <div className="space-y-3 rounded-xl border border-primary/25 bg-secondary/45 p-3">
+                        <div className="space-y-1">
+                          <Label className="text-xs">
+                            {dict.adminFlyers.list.storeShort}
+                          </Label>
+                          <div className="grid grid-cols-2 gap-2">
+                            {(["biedronka", "lidl"] as const).map((slug) => {
+                              const active = editStore === slug;
+                              return (
+                                <button
+                                  key={slug}
+                                  id={`flyer-edit-store-${flyer.id}-${slug}`}
+                                  type="button"
+                                  aria-pressed={active}
+                                  disabled={isSavingDates}
+                                  onClick={() => {
+                                    setEditStore(slug);
+                                    setEditDatesError(null);
+                                  }}
+                                  className={cn(
+                                    "flex h-9 items-center justify-center gap-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
+                                    active
+                                      ? "border-primary bg-accent text-primary"
+                                      : "border-border bg-card text-foreground hover:bg-secondary/60"
+                                  )}
+                                >
+                                  <span
+                                    className={cn(
+                                      "h-2 w-2 rounded-full",
+                                      slug === "biedronka"
+                                        ? "bg-[#E1251B]"
+                                        : "bg-[#0050AA]"
+                                    )}
+                                  />
+                                  <span>{dict.stores[slug]}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           <div className="space-y-1">
                             <Label

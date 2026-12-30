@@ -63,7 +63,7 @@ export async function PATCH(
   if (!parsedDates.success) {
     return NextResponse.json(
       {
-        error: "Invalid valid_from / valid_to dates.",
+        error: "Invalid flyer store or dates.",
         issues: parsedDates.error.flatten(),
       },
       { status: 400 }
@@ -78,21 +78,32 @@ export async function PATCH(
     );
   }
 
+  const updatePayload: {
+    valid_from: string;
+    valid_to: string;
+    store?: "biedronka" | "lidl";
+    updated_at: string;
+  } = {
+    valid_from: parsedDates.data.valid_from,
+    valid_to: parsedDates.data.valid_to,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (parsedDates.data.store) {
+    updatePayload.store = parsedDates.data.store;
+  }
+
   const { data: updated, error: updateError } = await admin
     .from("flyers")
-    .update({
-      valid_from: parsedDates.data.valid_from,
-      valid_to: parsedDates.data.valid_to,
-      updated_at: new Date().toISOString(),
-    })
+    .update(updatePayload)
     .eq("id", parsedId.data)
     .select("id, store, valid_from, valid_to, status, created_at")
     .maybeSingle();
 
   if (updateError) {
-    console.error("[flyers/patch] Failed to update flyer dates:", updateError);
+    console.error("[flyers/patch] Failed to update flyer:", updateError);
     return NextResponse.json(
-      { error: "Failed to update flyer dates." },
+      { error: "Failed to update flyer." },
       { status: 500 }
     );
   }

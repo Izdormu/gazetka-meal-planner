@@ -31,11 +31,12 @@
 | **#13** | `a695653` | Edge-Case Hardening — Realistic budget thresholds, household cap (`1..6`), exclusion sanitization & injection defense, Polish synonym deal filtering, quota fairness (`*_failed`), `meals` rollback, manual cart guards, UUID validation, double-click guards & automated edge-case suite | Done |
 | **#14** | `fb4c4e5` | Auth & Double-Click Hardening — Magic Link `useRef` locks, 60s per-email `sessionStorage` cooldown, emerald inbox confirmation w/ Google fallback, smart rate-limit & iOS PKCE mismatch diagnostics, authenticated `/auth/callback` & `/login` redirects, and `handleDeletePlan` / `handleAddManualDeal` ref locks | Done |
 | **#14-fix** | `c78b968` | Lower Magic Link resend cooldown from 60s to 30s (`MAGIC_LINK_COOLDOWN_SEC = 30`), confirm non-rate-limit errors never trigger cooldown, update test #10 | Done |
-| **#14-hide-ml** | *(pending)* | Temporarily hide Magic Link login behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` flag until custom domain + Resend SMTP is ready (Google OAuth only by default) | Done |
+| **#14-hide-ml** | `729400c` | Temporarily hide Magic Link login behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` flag until custom domain + Resend SMTP is ready (Google OAuth only by default) | Done |
+| **#15** | *(pending)* | Admin Flyers UX Fix — Allow editing flyer `store` (`biedronka` ↔ `lidl`) alongside dates (`PATCH /api/flyers/[id]`), auto-reset upload inputs after parse & preview table after publish, plus `isPublishingRef` double-click lock | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#14-hide-ml)
+## Summary of Latest Steps (#5–#15)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -201,10 +202,19 @@
 - Confirmed `writeMagicLinkCooldown()` in `src/components/auth/login-form.tsx` runs only on `signInWithOtp` success or `isRateLimitAuthError(error)` — never on invalid email, non-rate-limit errors, or network exceptions.
 - Updated test #10 in `scripts/verify-edge-cases.ts` (`10/10 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
-### Крок #14-hide-ml — Temporarily Hide Magic Link Behind Feature Flag
+### Крок #14-hide-ml (`729400c`) — Temporarily Hide Magic Link Behind Feature Flag
 - Gated Magic Link UI & `sendMagicLink()` in `src/components/auth/login-form.tsx` behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK === "true"` (disabled by default until custom domain + Resend SMTP is configured), leaving only **"Kontynuuj z Google" / "Увійти через Google"** visible on `/login`.
 - Updated `profile.guestDescription` in `src/lib/i18n/pl.ts` and `src/lib/i18n/ua.ts` to reference Google login only.
 - Documented `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` in `.env.example`. `/auth/callback` kept intact for Google OAuth PKCE and instant future re-enablement.
+
+### Крок #15 — Admin Flyers Store Editing & Auto-Reset Inputs / Preview Table
+- Extended `UpdateFlyerDatesSchema` (and exported `UpdateFlyerSchema` alias) in `src/lib/schemas.ts` with optional `store: StoreSlugSchema.optional()`.
+- Updated `PATCH /api/flyers/[id]` (`src/app/api/flyers/[id]/route.ts`) to update `store` alongside `valid_from` / `valid_to` (deals automatically follow their parent flyer's `store`).
+- Updated PL/UA labels in `src/lib/i18n/{types,pl,ua}.ts` (`Edytuj` / `Редагувати`, `Zapisz zmiany` / `Зберегти зміни`, `storeShort`, updated success/error notices).
+- Upgraded `src/components/admin/admin-flyers-client.tsx`:
+  - Added 2-column **Biedronka / Lidl** selector inside the inline edit panel on published flyers (`editStore` state synced in `startEditingFlyerDates`, persisted & reflected in `handleSaveFlyerDates`).
+  - Added `clearUploadInputs()` clearing PDF file, PDF URL, images, and DOM file input `.value` refs; invoked automatically on successful parse inside `runParseWithAutoFallback()` (preserved on retries/errors).
+  - Added synchronous `isPublishingRef` double-click guard to `handlePublish()` and automatically cleared `rows`, `parsedWithModel`, and upload inputs immediately after successful publish.
 
 ---
 

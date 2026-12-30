@@ -95,6 +95,7 @@ export const PublishFlyerRequestSchema = z
 
 export const UpdateFlyerDatesSchema = z
   .object({
+    store: StoreSlugSchema.optional(),
     valid_from: IsoDateStringSchema,
     valid_to: IsoDateStringSchema,
   })
@@ -102,6 +103,8 @@ export const UpdateFlyerDatesSchema = z
     message: "valid_to must be on or after valid_from.",
     path: ["valid_to"],
   });
+
+export const UpdateFlyerSchema = UpdateFlyerDatesSchema;
 
 export const RecipeStepSchema = z.object({
   step_number: z.number().int().positive(),

@@ -427,6 +427,7 @@ export interface Dictionary {
       savingDatesCta: string;
       datesUpdatedSuccess: string;
       updateDatesFailed: string;
+      storeShort: string;
       validFromShort: string;
       validToShort: string;
       deleteCta: string;
