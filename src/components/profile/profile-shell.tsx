@@ -32,6 +32,15 @@ import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { QuotaBadge } from "@/components/quota/quota-badge";
 import { normalizePlanMode, PLAN_MODES } from "@/lib/modes";
+import {
+  clampHouseholdSize,
+  MAX_EXCLUSIONS_COUNT,
+  MAX_HOUSEHOLD_SIZE,
+  MAX_PLAN_BUDGET_PLN,
+  MIN_PROFILE_BUDGET_PLN,
+  sanitizeExclusionTerm,
+} from "@/lib/plan-validation";
+import { UserProfileFormSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { PlanMode, StoreSlug, UserProfileRow } from "@/types/database";
@@ -64,8 +73,8 @@ export function ProfileShell({
   const [defaultMode, setDefaultMode] = useState<PlanMode>(
     normalizePlanMode(initialProfile?.default_mode)
   );
-  const [householdSize, setHouseholdSize] = useState<number>(
-    initialProfile?.household_size ?? 1
+  const [householdSize, setHouseholdSize] = useState<number>(() =>
+    clampHouseholdSize(initialProfile?.household_size)
   );
   const [weeklyBudget, setWeeklyBudget] = useState<string>(
     initialProfile?.weekly_budget_pln
@@ -79,6 +88,7 @@ export function ProfileShell({
   const [isSaving, setIsSaving] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   function toggleStore(store: StoreSlug) {
     setPreferredStores((prev) => {
@@ -90,52 +100,110 @@ export function ProfileShell({
       return [...prev, store];
     });
     setStatusMessage(null);
+    setErrorMessage(null);
   }
 
   function addExclusion() {
-    const trimmed = newExclusion.trim();
-    if (!trimmed) return;
-    if (!excludedIngredients.includes(trimmed)) {
-      setExcludedIngredients((prev) => [...prev, trimmed]);
+    const result = sanitizeExclusionTerm(newExclusion);
+    if (!result.ok) {
+      if (result.reason === "empty") return;
+      setErrorMessage(
+        result.reason === "too_short"
+          ? dict.generator.exclusionTooShort
+          : result.reason === "too_long"
+            ? dict.generator.exclusionTooLong
+            : dict.generator.exclusionInvalidChars
+      );
+      return;
     }
+
+    if (excludedIngredients.includes(result.value)) {
+      setNewExclusion("");
+      setErrorMessage(null);
+      return;
+    }
+
+    if (excludedIngredients.length >= MAX_EXCLUSIONS_COUNT) {
+      setErrorMessage(dict.generator.exclusionLimitReached);
+      return;
+    }
+
+    setExcludedIngredients((prev) => [...prev, result.value]);
     setNewExclusion("");
     setStatusMessage(null);
+    setErrorMessage(null);
   }
 
   function removeExclusion(item: string) {
     setExcludedIngredients((prev) => prev.filter((x) => x !== item));
     setStatusMessage(null);
+    setErrorMessage(null);
   }
 
   async function handleSave() {
-    setIsSaving(true);
     setStatusMessage(null);
+    setErrorMessage(null);
 
-    const parsedBudget = weeklyBudget.trim()
-      ? Number(weeklyBudget.replace(",", "."))
-      : null;
+    const trimmedBudget = weeklyBudget.trim();
+    const parsedBudget =
+      trimmedBudget === "" ? null : Number(trimmedBudget.replace(",", "."));
 
+    if (
+      parsedBudget !== null &&
+      (!Number.isFinite(parsedBudget) ||
+        parsedBudget < MIN_PROFILE_BUDGET_PLN ||
+        parsedBudget > MAX_PLAN_BUDGET_PLN)
+    ) {
+      setErrorMessage(dict.profile.invalidBudgetError);
+      return;
+    }
+
+    const normalizedExclusions = excludedIngredients
+      .map((item) => sanitizeExclusionTerm(item))
+      .filter((r): r is { ok: true; value: string } => r.ok)
+      .map((r) => r.value);
+
+    const validated = UserProfileFormSchema.safeParse({
+      preferred_stores: preferredStores,
+      default_mode: defaultMode,
+      excluded_ingredients: Array.from(new Set(normalizedExclusions)),
+      household_size: clampHouseholdSize(householdSize),
+      weekly_budget_pln: parsedBudget,
+      language: locale,
+    });
+
+    if (!validated.success) {
+      const fields = validated.error.flatten().fieldErrors;
+      if (fields.weekly_budget_pln) {
+        setErrorMessage(dict.profile.invalidBudgetError);
+      } else if (fields.excluded_ingredients) {
+        setErrorMessage(dict.profile.invalidExclusionError);
+      } else {
+        setErrorMessage(dict.profile.saveFailedError);
+      }
+      return;
+    }
+
+    setIsSaving(true);
     if (userId) {
       const supabase = createClient();
       if (supabase) {
         const { error } = await supabase.from("user_profiles").upsert({
           user_id: userId,
-          preferred_stores: preferredStores,
-          default_mode: defaultMode,
-          excluded_ingredients: excludedIngredients,
-          household_size: householdSize,
-          weekly_budget_pln:
-            parsedBudget && !Number.isNaN(parsedBudget) && parsedBudget > 0
-              ? parsedBudget
-              : null,
+          preferred_stores: validated.data.preferred_stores,
+          default_mode: validated.data.default_mode,
+          excluded_ingredients: validated.data.excluded_ingredients,
+          household_size: validated.data.household_size,
+          weekly_budget_pln: validated.data.weekly_budget_pln,
           language: locale,
         });
 
         setIsSaving(false);
         if (error) {
-          setStatusMessage(dict.auth.genericAuthError);
+          setErrorMessage(dict.profile.saveFailedError);
           return;
         }
+        setExcludedIngredients(validated.data.excluded_ingredients);
         setStatusMessage(dict.profile.savedSuccess);
         router.refresh();
         return;
@@ -324,11 +392,12 @@ export function ProfileShell({
                 <button
                   id="household-decrease"
                   type="button"
+                  disabled={householdSize <= 1}
                   aria-label={dict.profile.decreaseHouseholdAria}
                   onClick={() =>
                     setHouseholdSize((prev) => Math.max(1, prev - 1))
                   }
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground hover:bg-secondary cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground hover:bg-secondary cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
@@ -338,11 +407,14 @@ export function ProfileShell({
                 <button
                   id="household-increase"
                   type="button"
+                  disabled={householdSize >= MAX_HOUSEHOLD_SIZE}
                   aria-label={dict.profile.increaseHouseholdAria}
                   onClick={() =>
-                    setHouseholdSize((prev) => Math.min(12, prev + 1))
+                    setHouseholdSize((prev) =>
+                      Math.min(MAX_HOUSEHOLD_SIZE, prev + 1)
+                    )
                   }
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground hover:bg-secondary cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-foreground hover:bg-secondary cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -356,7 +428,8 @@ export function ProfileShell({
               <Input
                 id="weekly-budget-input"
                 type="number"
-                min={1}
+                min={MIN_PROFILE_BUDGET_PLN}
+                max={MAX_PLAN_BUDGET_PLN}
                 step="10"
                 inputMode="decimal"
                 placeholder={dict.profile.budgetPlaceholder}
@@ -364,6 +437,7 @@ export function ProfileShell({
                 onChange={(e) => {
                   setWeeklyBudget(e.target.value);
                   setStatusMessage(null);
+                  setErrorMessage(null);
                 }}
               />
             </div>
@@ -386,7 +460,11 @@ export function ProfileShell({
               <Input
                 id="excluded-ingredient-input"
                 value={newExclusion}
-                onChange={(e) => setNewExclusion(e.target.value)}
+                maxLength={40}
+                onChange={(e) => {
+                  setNewExclusion(e.target.value);
+                  setErrorMessage(null);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -439,6 +517,15 @@ export function ProfileShell({
           >
             {dict.profile.savePreferencesCta}
           </Button>
+
+          {errorMessage && (
+            <p
+              role="alert"
+              className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs leading-relaxed text-destructive"
+            >
+              {errorMessage}
+            </p>
+          )}
 
           {statusMessage && (
             <p

@@ -188,6 +188,22 @@ export async function POST(request: Request) {
   });
 
   if (!recalc.ok) {
+    // Roll back the meal slot change so meals and shopping_items stay consistent.
+    if (existingNextSlot) {
+      await supabase
+        .from("meals")
+        .update({
+          title: existingNextSlot.title,
+          prep_time_min: existingNextSlot.prep_time_min,
+          recipe_steps: existingNextSlot.recipe_steps,
+          ingredients_used: existingNextSlot.ingredients_used,
+          macros: existingNextSlot.macros,
+        })
+        .eq("id", existingNextSlot.id);
+    } else {
+      await supabase.from("meals").delete().eq("id", updatedNextMeal.id);
+    }
+
     return NextResponse.json(
       { error: dict.planView.cookTwoDaysFailed },
       { status: recalc.status }

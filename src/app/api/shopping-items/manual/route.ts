@@ -2,10 +2,20 @@ import { NextResponse } from "next/server";
 import { getDictionary } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n/server";
 import { syncMealPlanTotals } from "@/lib/plan-recalculate";
+import { MAX_MANUAL_SHOPPING_ITEMS } from "@/lib/plan-validation";
 import { AddManualShoppingItemSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/server";
 import type { StoreSlug } from "@/types/database";
 import type { DealSummary } from "@/types/plan-view";
+
+function getWarsawTodayIso(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Warsaw",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
 
 export async function POST(request: Request) {
   const dict = getDictionary(await getServerLocale());
@@ -96,15 +106,34 @@ export async function POST(request: Request) {
     );
   }
 
-  let store: StoreSlug = "biedronka";
-  const { data: flyer } = await supabase
+  const today = getWarsawTodayIso();
+  const { data: flyer, error: flyerError } = await supabase
     .from("flyers")
-    .select("store")
+    .select("store, status, valid_from, valid_to")
     .eq("id", deal.flyer_id)
     .maybeSingle();
-  if (flyer?.store) {
-    store = flyer.store;
+
+  if (flyerError) {
+    console.error("[shopping-items/manual] Flyer lookup failed:", flyerError);
+    return NextResponse.json(
+      { error: dict.shopping.quickAdd.addFailed },
+      { status: 500 }
+    );
   }
+
+  if (
+    !flyer ||
+    !["active", "published"].includes(flyer.status) ||
+    flyer.valid_from > today ||
+    flyer.valid_to < today
+  ) {
+    return NextResponse.json(
+      { error: dict.shopping.quickAdd.expiredDeal },
+      { status: 400 }
+    );
+  }
+
+  const store: StoreSlug = flyer.store;
 
   const dealSummary: DealSummary = {
     id: deal.id,
@@ -183,6 +212,30 @@ export async function POST(request: Request) {
         ...(synced.ok ? { plan: synced.plan } : {}),
       },
       { status: 200 }
+    );
+  }
+
+  const { count: manualCount, error: countError } = await supabase
+    .from("shopping_items")
+    .select("id", { count: "exact", head: true })
+    .eq("plan_id", planId)
+    .eq("is_manual", true);
+
+  if (countError) {
+    console.error(
+      "[shopping-items/manual] Failed to count manual items:",
+      countError
+    );
+    return NextResponse.json(
+      { error: dict.shopping.quickAdd.addFailed },
+      { status: 500 }
+    );
+  }
+
+  if ((manualCount ?? 0) >= MAX_MANUAL_SHOPPING_ITEMS) {
+    return NextResponse.json(
+      { error: dict.shopping.quickAdd.manualLimitReached },
+      { status: 400 }
     );
   }
 

@@ -27,11 +27,12 @@
 | **#10-flyers-diag** | `5090624` | Live log diagnosis: replace 404 models (`gemini-4-helium`, `gemini-3.1-flash-lite-preview`), `thinkingLevel` fix, Gemini file reuse across retries & transparent reason/timer UI | Done |
 | **#10-flyers-sources** | `1567035` | Compact collapsible Quick Flyer PDF Sources card on `/admin/flyers` (`src/lib/flyers/sources.ts`, PL/UA) | Done |
 | **#12** | `fd522d6` | Quick-add promo fruits & extra flyer deals on `/shopping` (`012_shopping_items_manual.sql`, protected manual items, CRUD APIs, PL/UA UI) | Done |
-| **#12-fix** | *(pending)* | Fix `generate_plan` failure: pin `@google/genai` client to `v1beta` (`-preview` models) + `ThinkingLevel.MINIMAL` for Flash-Lite/3-Flash/4-Helium & `LOW` for 3.6/3.8/4-Hydrogen | Done |
+| **#12-fix** | `c43872a` | Fix `generate_plan` failure: pin `@google/genai` client to `v1beta` (`-preview` models) + `ThinkingLevel.MINIMAL` for Flash-Lite/3-Flash/4-Helium & `LOW` for 3.6/3.8/4-Hydrogen | Done |
+| **#13** | *(pending)* | Edge-Case Hardening — Realistic budget thresholds, household cap (`1..6`), exclusion sanitization & injection defense, Polish synonym deal filtering, quota fairness (`*_failed`), `meals` rollback, manual cart guards, UUID validation, double-click guards & automated edge-case suite | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#12-fix)
+## Summary of Latest Steps (#5–#13)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -147,7 +148,7 @@
 - Added authenticated RLS `POST /api/shopping-items/manual`, extended `PATCH /api/shopping-items/[id]` for manual `packages_count`, and added `DELETE /api/shopping-items/[id]` strictly for owned `is_manual = true` rows (all syncing `meal_plans` totals).
 - Updated `src/app/(app)/shopping/page.tsx` to load active flyer deals (`Europe/Warsaw`), added PL/UA `shopping.quickAdd` copy, and upgraded `src/components/shopping/shopping-shell.tsx` with the collapsible **"Promocyjne owoce i dodatki z gazetki" / "Акційні фрукти та додатки з газетки"** card (`Owoce i warzywa` | `Wszystkie promocje` + search) and manual item controls (`Dodatek / Przekąska` badge, `- / +` stepper, `×` remove).
 
-### Крок #12-fix — Pin `@google/genai` to `v1beta` & Complete `ThinkingLevel` Mapping
+### Крок #12-fix (`c43872a`) — Pin `@google/genai` to `v1beta` & Complete `ThinkingLevel` Mapping
 - **Root cause (Vercel prod logs `dpl_4FMyYPrh8bwsZi5gMFUfZMUoQbxY`, `17:28:16 UTC`):**
   - `gemini-3.6-flash` returned `503 UNAVAILABLE` ("high demand").
   - `gemini-3-flash-preview` returned **`404 NOT_FOUND`** on default API version **`v1`** (`-preview` models require **`v1beta`**, also affecting `gemini-3.1-flash-lite-preview` in `swap_meal`).
@@ -155,6 +156,27 @@
 - Added `createGeminiClient(apiKey)` in `src/lib/ai/gemini.ts` pinned to `httpOptions: { apiVersion: "v1beta" }` and switched all 3 AI routes (`generate-plan`, `swap-meal`, `parse-flyer`).
 - Expanded `applyModelThinkingConfig()` with `MINIMAL_THINKING_MODELS` (`gemini-4-helium`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-flash-lite-preview`, `gemini-3-flash-preview`) and `LOW_THINKING_MODELS` (`gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`), verified live via `@google/genai` SDK (`491ms–2221ms`, `200 OK`).
 - Added markdown code-fence stripping before `JSON.parse()` in `POST /api/generate-plan`.
+
+### Крок #13 — Edge-Case Hardening, Realistic Guardrails & Automated Verification Suite
+- **Shared validation & budget rules (`src/lib/plan-validation.ts`, `src/lib/schemas.ts`):**
+  - Standard modes: block `< 10 zł/os./day` or `< 15 zł` total, amber warning `10–18 zł/os./day`, green `>= 18 zł/os./day`.
+  - `high_protein`: block `< 15 zł/os./day` or `< 20 zł` total, amber warning `15–25 zł/os./day`, green `>= 25 zł/os./day`.
+  - Upper cap: `<= 5 000 zł` total and `<= 250 zł/os./day`; profile budget `15..5 000 zł | null`.
+  - `days_count: 1..7`, `household_size: 1..6` in UI & Zod (no DB migration required).
+  - `excluded_ingredients`: max `12` chips, `2..35` chars, regex `/^[\p{L}\p{N} -]+$/u` + explicit rejection of `\r`, `\n`, `\t`, `\0` (blocks prompt injection while supporting PL/UA).
+  - Capped `IngredientUsedSchema.amount_g` at `10_000`.
+- **Deterministic Polish synonym filtering (`src/lib/flyers/deal-filters.ts`):**
+  - Pre-filters active deals for `vege`, `lactose_free`, `laktoza`, `gluten`, `ryby`, `jaja`, `orzechy`, and `soja` with safe exceptions (`bez laktozy`, `roślinn*`, `bez glutenu`).
+  - Enforces minimum deals after filtering (`3` for 1d / `5` for 2–7d without staples; `2` with staples; warns `<= 15` / `<= 5`) and blocks `high_protein` (`400`) when 0 available deals/staples have `protein >= 10 g/100g`.
+- **API reliability, quota fairness & rollback safety:**
+  - `POST /api/generate-plan` & `POST /api/swap-meal`: pass `USER_EXCLUDED_INGREDIENTS` as JSON data, enforce `airfryer_15m` `<= 15 min`, map timeouts/overload to `504`/`503`, check generated slot completeness (`>= days_count * 2`) with deduplication, and log failed `422`/error attempts as `generate_plan_failed` / `swap_meal_failed` so users never lose quota on AI failures.
+  - `POST /api/swap-meal` & `POST /api/meals/cook-two-days`: roll back `meals` row if `recalculateAndSyncShoppingItems()` fails.
+  - `POST /api/shopping-items/manual`: verify parent flyer is active/published today (`Europe/Warsaw`) and enforce max `30` manual items per plan.
+- **UI guards & PL/UA copy (`plan-generator-wizard.tsx`, `profile-shell.tsx`, `plan-viewer.tsx`, `plan/page.tsx`, `shopping/page.tsx`, `selected-plan.ts`, `i18n/*`):**
+  - Step 1 shows active deals count badge and disables Next at `0` deals; Step 2 shows total-plan budget label, max `6` household stepper, and live budget evaluation banner; Step 4 validates exclusions, warns on restrictive `vege`/`high_protein` conflicts, and disables Generate when budget is blocked.
+  - Added synchronous double-click guards (`useRef`) in `PlanGeneratorWizard` and `PlanViewer`, validated UUID cookies/query params via `isValidUuid()`, and added inline error alerts & bounds in `ProfileShell`. Fixed typo `mniej` → `менше` in `src/lib/i18n/ua.ts`.
+- **Automated verification (`scripts/verify-edge-cases.ts`):**
+  - Added 9-group `node:assert/strict` suite covering the real `Lidl + 7d + 12 os + high_protein + 1 PLN` crash-test, budget thresholds, extreme/invalid budgets, household/days bounds, prompt-injection & newline defense, synonym filtering, high-protein/conflict rules, and schema/UUID guards. All 9 checks + `verify-package-math.ts` + `tsc` + `lint` + `build` passed with 0 errors/warnings.
 
 ---
 

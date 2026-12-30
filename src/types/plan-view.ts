@@ -17,6 +17,7 @@ export type DealSummary = {
 };
 
 export type ActiveFlyerCounts = Record<StoreSlug, number>;
+export type ActiveDealCounts = Record<StoreSlug, number>;
 
 export type SavedPlanBundle = {
   plan: MealPlanRow;

@@ -3,12 +3,14 @@ import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { PlanShell } from "@/components/plan/plan-shell";
 import { getDictionary } from "@/lib/i18n";
+import { isValidUuid } from "@/lib/plan-validation";
 import { loadUserPlansAndDeals } from "@/lib/plans/load-user-plans";
 import { SELECTED_PLAN_COOKIE_NAME } from "@/lib/selected-plan";
 import { createClient } from "@/lib/supabase/server";
 import { getUserAiQuota } from "@/lib/user-quota";
 import type { StoreSlug, UserProfileRow } from "@/types/database";
 import type {
+  ActiveDealCounts,
   ActiveFlyerCounts,
   DealSummary,
   SavedPlanBundle,
@@ -35,13 +37,15 @@ async function PlanContent() {
   let initialProfile: UserProfileRow | null = null;
   let initialQuota: UserAiQuota | null = null;
   const activeFlyerCounts: ActiveFlyerCounts = { biedronka: 0, lidl: 0 };
+  const activeDealCounts: ActiveDealCounts = { biedronka: 0, lidl: 0 };
   let initialPlans: SavedPlanBundle[] = [];
   let initialDealsById: Record<string, DealSummary> = {};
 
   const cookieStore = await cookies();
-  const initialSelectedPlanId = cookieStore.get(
-    SELECTED_PLAN_COOKIE_NAME
-  )?.value;
+  const rawCookiePlanId = cookieStore.get(SELECTED_PLAN_COOKIE_NAME)?.value;
+  const initialSelectedPlanId = isValidUuid(rawCookiePlanId)
+    ? rawCookiePlanId
+    : undefined;
 
   const supabase = await createClient();
   if (supabase) {
@@ -58,10 +62,26 @@ async function PlanContent() {
     ]);
 
     const flyerStoreById = new Map<string, StoreSlug>();
+    const activeFlyerIds: string[] = [];
     for (const flyer of activeFlyers ?? []) {
       flyerStoreById.set(flyer.id, flyer.store);
+      activeFlyerIds.push(flyer.id);
       activeFlyerCounts[flyer.store] =
         (activeFlyerCounts[flyer.store] ?? 0) + 1;
+    }
+
+    if (activeFlyerIds.length > 0) {
+      const { data: activeDeals } = await supabase
+        .from("deals")
+        .select("flyer_id")
+        .in("flyer_id", activeFlyerIds);
+
+      for (const deal of activeDeals ?? []) {
+        const store = flyerStoreById.get(deal.flyer_id);
+        if (store) {
+          activeDealCounts[store] = (activeDealCounts[store] ?? 0) + 1;
+        }
+      }
     }
 
     const user = authData.user;
@@ -96,6 +116,7 @@ async function PlanContent() {
       initialProfile={initialProfile}
       initialQuota={initialQuota}
       activeFlyerCounts={activeFlyerCounts}
+      activeDealCounts={activeDealCounts}
       initialPlans={initialPlans}
       initialDealsById={initialDealsById}
       initialSelectedPlanId={initialSelectedPlanId}

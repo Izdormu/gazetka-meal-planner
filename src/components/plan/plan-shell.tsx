@@ -7,6 +7,7 @@ import { PlanViewer } from "./plan-viewer";
 import { persistSelectedPlanId } from "@/lib/selected-plan";
 import type { UserProfileRow } from "@/types/database";
 import type {
+  ActiveDealCounts,
   ActiveFlyerCounts,
   DealSummary,
   SavedPlanBundle,
@@ -18,6 +19,7 @@ interface PlanShellProps {
   initialProfile: UserProfileRow | null;
   initialQuota: UserAiQuota | null;
   activeFlyerCounts: ActiveFlyerCounts;
+  activeDealCounts: ActiveDealCounts;
   initialPlans: SavedPlanBundle[];
   initialDealsById: Record<string, DealSummary>;
   initialSelectedPlanId?: string;
@@ -38,6 +40,7 @@ export function PlanShell({
   initialProfile,
   initialQuota,
   activeFlyerCounts,
+  activeDealCounts,
   initialPlans,
   initialDealsById,
   initialSelectedPlanId,
@@ -158,6 +161,7 @@ export function PlanShell({
         quota={quota}
         onQuotaChange={setQuota}
         activeFlyerCounts={activeFlyerCounts}
+        activeDealCounts={activeDealCounts}
         hasSavedPlans={plans.length > 0}
         onCancel={plans.length > 0 ? () => setShowWizard(false) : undefined}
         onPlanGenerated={handlePlanGenerated}

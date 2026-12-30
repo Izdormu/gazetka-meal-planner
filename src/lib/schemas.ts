@@ -1,4 +1,18 @@
 import { z } from "zod";
+import {
+  evaluatePlanBudget,
+  EXCLUSION_TERM_REGEX,
+  MAX_DAYS,
+  MAX_EXCLUSIONS_COUNT,
+  MAX_HOUSEHOLD_SIZE,
+  MAX_INGREDIENT_AMOUNT_G,
+  MAX_PLAN_BUDGET_PLN,
+  MIN_DAYS,
+  MIN_EXCLUSION_LENGTH,
+  MAX_EXCLUSION_LENGTH,
+  MIN_HOUSEHOLD_SIZE,
+  MIN_PROFILE_BUDGET_PLN,
+} from "./plan-validation";
 
 export const StoreSlugSchema = z.enum(["biedronka", "lidl"]);
 
@@ -108,7 +122,7 @@ export const IngredientUsedSchema = z
     pantry_staple: PantryStapleSchema.nullable().optional(),
     staple_id: z.string().trim().min(1).nullable().optional(),
     name: z.string().trim().min(1),
-    amount_g: z.number().positive(),
+    amount_g: z.number().finite().positive().max(MAX_INGREDIENT_AMOUNT_G),
   })
   .refine(
     (item) =>
@@ -124,7 +138,7 @@ export const IngredientUsedSchema = z
   );
 
 export const GeneratedMealSchema = z.object({
-  day_number: z.number().int().min(1).max(7),
+  day_number: z.number().int().min(MIN_DAYS).max(MAX_DAYS),
   meal_type: MealTypeSchema,
   title: z.string().trim().min(2),
   prep_time_min: z.number().int().positive(),
@@ -138,26 +152,63 @@ export const GeneratedPlanOutputSchema = z.object({
 });
 
 export const GeneratedPlanSchema = z.object({
-  days_count: z.number().int().min(1).max(7),
+  days_count: z.number().int().min(MIN_DAYS).max(MAX_DAYS),
   mode: UniversalModeSchema,
   meals: z.array(GeneratedMealSchema).min(1),
 });
 
 export const AppLanguageSchema = z.enum(["pl", "ua"]);
 
-export const GeneratePlanRequestSchema = z.object({
-  store: PlanStoreChoiceSchema,
-  days_count: z.number().int().min(1).max(7),
-  household_size: z.number().int().min(1).max(12),
-  weekly_budget_pln: z.number().positive().max(10000).nullable(),
-  mode: PlanModeSchema,
-  excluded_ingredients: z
-    .array(z.string().trim().min(1).max(60))
-    .max(30)
-    .default([]),
-  include_staples: z.boolean().default(false),
-  language: AppLanguageSchema.optional(),
-});
+export const SanitizedExclusionSchema = z
+  .string()
+  .trim()
+  .min(MIN_EXCLUSION_LENGTH)
+  .max(MAX_EXCLUSION_LENGTH)
+  .regex(EXCLUSION_TERM_REGEX, "Invalid exclusion characters.");
+
+export const GeneratePlanRequestSchema = z
+  .object({
+    store: PlanStoreChoiceSchema,
+    days_count: z.number().int().min(MIN_DAYS).max(MAX_DAYS),
+    household_size: z.number().int().min(MIN_HOUSEHOLD_SIZE).max(MAX_HOUSEHOLD_SIZE),
+    weekly_budget_pln: z
+      .number()
+      .finite()
+      .positive()
+      .max(MAX_PLAN_BUDGET_PLN)
+      .nullable(),
+    mode: PlanModeSchema,
+    excluded_ingredients: z
+      .array(SanitizedExclusionSchema)
+      .max(MAX_EXCLUSIONS_COUNT)
+      .default([]),
+    include_staples: z.boolean().default(false),
+    language: AppLanguageSchema.optional(),
+  })
+  .superRefine((data, ctx) => {
+    const budgetEval = evaluatePlanBudget({
+      budgetPln: data.weekly_budget_pln,
+      daysCount: data.days_count,
+      householdSize: data.household_size,
+      mode: data.mode,
+    });
+    if (
+      budgetEval.status === "invalid" ||
+      budgetEval.status === "too_low" ||
+      budgetEval.status === "too_high"
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["weekly_budget_pln"],
+        message:
+          budgetEval.status === "too_low"
+            ? `Budget too low (minimum ${budgetEval.minRequiredPln} PLN for selected plan).`
+            : budgetEval.status === "too_high"
+              ? `Budget too high (maximum ${budgetEval.maxAllowedPln} PLN for selected plan).`
+              : "Invalid budget value.",
+      });
+    }
+  });
 
 export const UpdateShoppingItemSchema = z
   .object({
@@ -201,9 +252,20 @@ export const MagicLinkFormSchema = z.object({
 export const UserProfileFormSchema = z.object({
   preferred_stores: z.array(StoreSlugSchema).min(1),
   default_mode: UniversalModeSchema,
-  excluded_ingredients: z.array(z.string().trim().min(1)),
-  household_size: z.number().int().min(1).max(12),
-  weekly_budget_pln: z.number().positive().nullable(),
+  excluded_ingredients: z
+    .array(SanitizedExclusionSchema)
+    .max(MAX_EXCLUSIONS_COUNT),
+  household_size: z
+    .number()
+    .int()
+    .min(MIN_HOUSEHOLD_SIZE)
+    .max(MAX_HOUSEHOLD_SIZE),
+  weekly_budget_pln: z
+    .number()
+    .finite()
+    .min(MIN_PROFILE_BUDGET_PLN)
+    .max(MAX_PLAN_BUDGET_PLN)
+    .nullable(),
   language: AppLanguageSchema.optional(),
 });
 

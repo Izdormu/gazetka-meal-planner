@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -35,6 +35,15 @@ import { useLocale } from "@/components/i18n/locale-provider";
 import { QuotaBadge } from "@/components/quota/quota-badge";
 import { formatDaysCount, getDaysUnit } from "@/lib/i18n";
 import { normalizePlanMode, PLAN_MODES } from "@/lib/modes";
+import {
+  clampHouseholdSize,
+  detectDietExclusionConflict,
+  evaluatePlanBudget,
+  MAX_EXCLUSIONS_COUNT,
+  MAX_HOUSEHOLD_SIZE,
+  MAX_PLAN_BUDGET_PLN,
+  sanitizeExclusionTerm,
+} from "@/lib/plan-validation";
 import { cn } from "@/lib/utils";
 import type {
   MealPlanRow,
@@ -45,6 +54,7 @@ import type {
   UserProfileRow,
 } from "@/types/database";
 import type {
+  ActiveDealCounts,
   ActiveFlyerCounts,
   DealSummary,
   SavedPlanBundle,
@@ -74,6 +84,7 @@ interface PlanGeneratorWizardProps {
   quota: UserAiQuota | null;
   onQuotaChange?: (quota: UserAiQuota) => void;
   activeFlyerCounts: ActiveFlyerCounts;
+  activeDealCounts: ActiveDealCounts;
   hasSavedPlans: boolean;
   onCancel?: () => void;
   onPlanGenerated: (
@@ -99,6 +110,7 @@ export function PlanGeneratorWizard({
   quota,
   onQuotaChange,
   activeFlyerCounts,
+  activeDealCounts,
   hasSavedPlans,
   onCancel,
   onPlanGenerated,
@@ -109,8 +121,8 @@ export function PlanGeneratorWizard({
     getInitialStore(initialProfile)
   );
   const [daysCount, setDaysCount] = useState<number>(5);
-  const [householdSize, setHouseholdSize] = useState<number>(
-    initialProfile?.household_size ?? 1
+  const [householdSize, setHouseholdSize] = useState<number>(() =>
+    clampHouseholdSize(initialProfile?.household_size)
   );
   const [weeklyBudget, setWeeklyBudget] = useState<string>(
     initialProfile?.weekly_budget_pln
@@ -120,35 +132,87 @@ export function PlanGeneratorWizard({
   const [mode, setMode] = useState<PlanMode>(() =>
     normalizePlanMode(initialProfile?.default_mode)
   );
-  const [excludedIngredients, setExcludedIngredients] = useState<string[]>(
-    initialProfile?.excluded_ingredients ?? []
+  const [excludedIngredients, setExcludedIngredients] = useState<string[]>(() =>
+    (initialProfile?.excluded_ingredients ?? [])
+      .map((item) => sanitizeExclusionTerm(item))
+      .filter((r): r is { ok: true; value: string } => r.ok)
+      .map((r) => r.value)
+      .slice(0, MAX_EXCLUSIONS_COUNT)
   );
   const [includeStaples, setIncludeStaples] = useState<boolean>(false);
   const [newExclusion, setNewExclusion] = useState("");
+  const [exclusionError, setExclusionError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isSubmittingRef = useRef(false);
+
+  const parsedBudgetValue =
+    weeklyBudget.trim() === ""
+      ? null
+      : Number(weeklyBudget.trim().replace(",", "."));
+  const budgetEval = evaluatePlanBudget({
+    budgetPln: parsedBudgetValue,
+    daysCount,
+    householdSize,
+    mode,
+  });
+  const isBudgetBlocked =
+    budgetEval.status === "invalid" ||
+    budgetEval.status === "too_low" ||
+    budgetEval.status === "too_high";
 
   function addExclusion(raw: string) {
-    const trimmed = raw.trim().toLowerCase();
-    if (!trimmed) return;
-    setExcludedIngredients((prev) =>
-      prev.includes(trimmed) ? prev : [...prev, trimmed]
-    );
+    const result = sanitizeExclusionTerm(raw);
+    if (!result.ok) {
+      if (result.reason === "empty") return false;
+      setExclusionError(
+        result.reason === "too_short"
+          ? dict.generator.exclusionTooShort
+          : result.reason === "too_long"
+            ? dict.generator.exclusionTooLong
+            : dict.generator.exclusionInvalidChars
+      );
+      return false;
+    }
+
+    if (excludedIngredients.includes(result.value)) {
+      setExclusionError(null);
+      setErrorMessage(null);
+      return true;
+    }
+
+    if (excludedIngredients.length >= MAX_EXCLUSIONS_COUNT) {
+      setExclusionError(dict.generator.exclusionLimitReached);
+      return false;
+    }
+
+    setExcludedIngredients((prev) => [...prev, result.value]);
+    setExclusionError(null);
     setErrorMessage(null);
+    return true;
   }
 
   function toggleQuickAllergen(allergen: string) {
-    const normalized = allergen.toLowerCase();
-    setExcludedIngredients((prev) =>
-      prev.includes(normalized)
-        ? prev.filter((item) => item !== normalized)
-        : [...prev, normalized]
-    );
+    const result = sanitizeExclusionTerm(allergen);
+    if (!result.ok) return;
+    const normalized = result.value;
+    setExcludedIngredients((prev) => {
+      if (prev.includes(normalized)) {
+        return prev.filter((item) => item !== normalized);
+      }
+      if (prev.length >= MAX_EXCLUSIONS_COUNT) {
+        setExclusionError(dict.generator.exclusionLimitReached);
+        return prev;
+      }
+      return [...prev, normalized];
+    });
+    setExclusionError(null);
     setErrorMessage(null);
   }
 
   function removeExclusion(item: string) {
     setExcludedIngredients((prev) => prev.filter((x) => x !== item));
+    setExclusionError(null);
   }
 
   function activeCountForChoice(choice: PlanStoreChoice): number {
@@ -158,20 +222,32 @@ export function PlanGeneratorWizard({
     return activeFlyerCounts[choice];
   }
 
-  async function handleGenerate() {
-    setErrorMessage(null);
-    const parsedBudget = weeklyBudget.trim()
-      ? Number(weeklyBudget.replace(",", "."))
-      : null;
+  function activeDealsForChoice(choice: PlanStoreChoice): number {
+    if (choice === "mix") {
+      return activeDealCounts.biedronka + activeDealCounts.lidl;
+    }
+    return activeDealCounts[choice];
+  }
 
-    if (
-      parsedBudget !== null &&
-      (Number.isNaN(parsedBudget) || parsedBudget <= 0)
-    ) {
-      setErrorMessage(dict.generator.errors.invalidRequest);
+  const selectedStoreDealsCount = activeDealsForChoice(store);
+  const dietConflict = detectDietExclusionConflict(mode, excludedIngredients);
+
+  async function handleGenerate() {
+    if (isSubmittingRef.current) return;
+    setErrorMessage(null);
+
+    if (isBudgetBlocked) {
+      setErrorMessage(
+        budgetEval.status === "too_low"
+          ? `${dict.generator.budgetTooLowErrorPrefix} ${budgetEval.minRequiredPln} ${dict.shopping.currency}.`
+          : budgetEval.status === "too_high"
+            ? `${dict.generator.budgetTooHighErrorPrefix} ${budgetEval.maxAllowedPln} ${dict.shopping.currency}.`
+            : dict.generator.errors.invalidRequest
+      );
       return;
     }
 
+    isSubmittingRef.current = true;
     setIsGenerating(true);
     try {
       const response = await fetch("/api/generate-plan", {
@@ -181,7 +257,7 @@ export function PlanGeneratorWizard({
           store,
           days_count: daysCount,
           household_size: householdSize,
-          weekly_budget_pln: parsedBudget,
+          weekly_budget_pln: parsedBudgetValue,
           mode,
           excluded_ingredients: excludedIngredients,
           include_staples: includeStaples,
@@ -239,6 +315,7 @@ export function PlanGeneratorWizard({
     } catch {
       setErrorMessage(dict.generator.errors.generic);
     } finally {
+      isSubmittingRef.current = false;
       setIsGenerating(false);
     }
   }
@@ -321,6 +398,7 @@ export function PlanGeneratorWizard({
                 const isSelected = store === choice;
                 const copy = dict.storeChoices[choice];
                 const flyerCount = activeCountForChoice(choice);
+                const dealsCount = activeDealsForChoice(choice);
 
                 return (
                   <button
@@ -355,7 +433,7 @@ export function PlanGeneratorWizard({
                         <span className="text-sm font-semibold text-foreground">
                           {copy.label}
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <Badge
                             variant={flyerCount > 0 ? "accent" : "secondary"}
                           >
@@ -363,6 +441,11 @@ export function PlanGeneratorWizard({
                               ? `${flyerCount} ${dict.generator.activeFlyersBadge}`
                               : dict.generator.noActiveFlyersBadge}
                           </Badge>
+                          {dealsCount > 0 && (
+                            <Badge variant="outline">
+                              {dealsCount} {dict.generator.activeDealsBadge}
+                            </Badge>
+                          )}
                           {isSelected && (
                             <Check className="h-4 w-4 text-primary" />
                           )}
@@ -375,6 +458,16 @@ export function PlanGeneratorWizard({
                   </button>
                 );
               })}
+
+              {selectedStoreDealsCount === 0 && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{dict.generator.noActiveDealsNextBlocked}</span>
+                </div>
+              )}
 
               <div className="mt-2 space-y-2 border-t border-border pt-4">
                 <Label>{dict.generator.staplesSectionTitle}</Label>
@@ -469,11 +562,12 @@ export function PlanGeneratorWizard({
                     <button
                       id="wizard-household-decrease"
                       type="button"
+                      disabled={householdSize <= 1}
                       aria-label={dict.profile.decreaseHouseholdAria}
                       onClick={() =>
                         setHouseholdSize((prev) => Math.max(1, prev - 1))
                       }
-                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-secondary cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-secondary cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Minus className="h-4 w-4" />
                     </button>
@@ -483,11 +577,14 @@ export function PlanGeneratorWizard({
                     <button
                       id="wizard-household-increase"
                       type="button"
+                      disabled={householdSize >= MAX_HOUSEHOLD_SIZE}
                       aria-label={dict.profile.increaseHouseholdAria}
                       onClick={() =>
-                        setHouseholdSize((prev) => Math.min(12, prev + 1))
+                        setHouseholdSize((prev) =>
+                          Math.min(MAX_HOUSEHOLD_SIZE, prev + 1)
+                        )
                       }
-                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-secondary cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-secondary cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <Plus className="h-4 w-4" />
                     </button>
@@ -496,12 +593,13 @@ export function PlanGeneratorWizard({
 
                 <div className="space-y-2">
                   <Label htmlFor="wizard-budget-input">
-                    {dict.generator.budgetLabel}
+                    {`${dict.generator.planBudgetLabelPrefix} (${formatDaysCount(daysCount, locale)}) (${dict.shopping.currency})`}
                   </Label>
                   <Input
                     id="wizard-budget-input"
                     type="number"
                     min={1}
+                    max={MAX_PLAN_BUDGET_PLN}
                     step="10"
                     inputMode="decimal"
                     placeholder={dict.generator.budgetPlaceholder}
@@ -514,9 +612,56 @@ export function PlanGeneratorWizard({
                 </div>
               </div>
 
-              <p className="text-xs text-muted-foreground">
-                {dict.generator.budgetOptionalHint}
-              </p>
+              {budgetEval.status === "none" && (
+                <p className="text-xs text-muted-foreground">
+                  {dict.generator.budgetOptionalHint}
+                </p>
+              )}
+
+              {budgetEval.status === "invalid" && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive"
+                >
+                  {dict.generator.errors.invalidRequest}
+                </p>
+              )}
+
+              {budgetEval.status === "too_low" && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive"
+                >
+                  {`${dict.generator.budgetTooLowErrorPrefix} ${budgetEval.minRequiredPln} ${dict.shopping.currency}.`}
+                </p>
+              )}
+
+              {budgetEval.status === "too_high" && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive"
+                >
+                  {`${dict.generator.budgetTooHighErrorPrefix} ${budgetEval.maxAllowedPln} ${dict.shopping.currency}.`}
+                </p>
+              )}
+
+              {budgetEval.status === "tight" && (
+                <p
+                  role="status"
+                  className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+                >
+                  {`${dict.generator.budgetPerPersonDayPrefix} ${budgetEval.perPersonDay} ${dict.generator.budgetPerPersonDaySuffix} — ${dict.generator.budgetTightWarning}`}
+                </p>
+              )}
+
+              {budgetEval.status === "comfortable" && (
+                <p
+                  role="status"
+                  className="rounded-xl border border-primary/25 bg-accent/60 px-3 py-2 text-xs leading-relaxed text-accent-foreground"
+                >
+                  {`${dict.generator.budgetPerPersonDayPrefix} ${budgetEval.perPersonDay} ${dict.generator.budgetPerPersonDaySuffix} — ${dict.generator.budgetComfortableHint}`}
+                </p>
+              )}
             </div>
           )}
 
@@ -615,13 +760,18 @@ export function PlanGeneratorWizard({
                   <Input
                     id="wizard-exclusion-input"
                     value={newExclusion}
+                    maxLength={40}
                     placeholder={dict.generator.exclusionsPlaceholder}
-                    onChange={(e) => setNewExclusion(e.target.value)}
+                    onChange={(e) => {
+                      setNewExclusion(e.target.value);
+                      setExclusionError(null);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
-                        addExclusion(newExclusion);
-                        setNewExclusion("");
+                        if (addExclusion(newExclusion)) {
+                          setNewExclusion("");
+                        }
                       }
                     }}
                   />
@@ -632,13 +782,23 @@ export function PlanGeneratorWizard({
                     size="icon"
                     aria-label={dict.generator.addExclusionAria}
                     onClick={() => {
-                      addExclusion(newExclusion);
-                      setNewExclusion("");
+                      if (addExclusion(newExclusion)) {
+                        setNewExclusion("");
+                      }
                     }}
                   >
                     <Plus className="h-4 w-4" />
                   </Button>
                 </div>
+
+                {exclusionError && (
+                  <p
+                    role="alert"
+                    className="text-xs font-medium text-destructive"
+                  >
+                    {exclusionError}
+                  </p>
+                )}
 
                 {excludedIngredients.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -659,6 +819,26 @@ export function PlanGeneratorWizard({
                         </button>
                       </Badge>
                     ))}
+                  </div>
+                )}
+
+                {dietConflict === "vege_restrictive" && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{dict.generator.conflictVegeWarning}</span>
+                  </div>
+                )}
+
+                {dietConflict === "high_protein_restrictive" && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+                  >
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{dict.generator.conflictHighProteinWarning}</span>
                   </div>
                 )}
               </div>
@@ -692,6 +872,22 @@ export function PlanGeneratorWizard({
                   )}
                 </CardContent>
               </Card>
+
+              {isBudgetBlocked && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-destructive/35 bg-destructive/10 px-3 py-2.5 text-xs leading-relaxed text-destructive"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {budgetEval.status === "too_low"
+                      ? `${dict.generator.budgetTooLowErrorPrefix} ${budgetEval.minRequiredPln} ${dict.shopping.currency}.`
+                      : budgetEval.status === "too_high"
+                        ? `${dict.generator.budgetTooHighErrorPrefix} ${budgetEval.maxAllowedPln} ${dict.shopping.currency}.`
+                        : dict.generator.errors.invalidRequest}
+                  </span>
+                </div>
+              )}
 
               {isPlanLimitReached && (
                 <div
@@ -737,6 +933,10 @@ export function PlanGeneratorWizard({
             type="button"
             size="lg"
             className="flex-1"
+            disabled={
+              (step === 1 && selectedStoreDealsCount === 0) ||
+              (step === 2 && isBudgetBlocked)
+            }
             onClick={() =>
               setStep((prev) => (prev < 4 ? ((prev + 1) as 1 | 2 | 3 | 4) : 4))
             }
@@ -750,7 +950,7 @@ export function PlanGeneratorWizard({
             type="button"
             size="lg"
             className="flex-1"
-            disabled={isGenerating || isPlanLimitReached}
+            disabled={isGenerating || isPlanLimitReached || isBudgetBlocked}
             onClick={handleGenerate}
           >
             {isGenerating ? (

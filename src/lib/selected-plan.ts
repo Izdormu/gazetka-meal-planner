@@ -1,3 +1,5 @@
+import { isValidUuid } from "@/lib/plan-validation";
+
 export const SELECTED_PLAN_COOKIE_NAME = "gazetkaplan_selected_plan";
 export const SELECTED_PLAN_STORAGE_KEY = "gazetkaplan:selected_plan_id";
 
@@ -6,12 +8,16 @@ const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30;
 /**
  * Persists the user's selected meal plan ID in both a Lax cookie (readable by
  * Server Components on /plan and /shopping) and localStorage as a client mirror.
+ * Non-UUID values are ignored and cleared cleanly.
  */
 export function persistSelectedPlanId(planId: string | null): void {
+  const validId =
+    planId && isValidUuid(planId.trim()) ? planId.trim() : null;
+
   if (typeof document !== "undefined") {
-    if (planId && planId.trim().length > 0) {
+    if (validId) {
       document.cookie = `${SELECTED_PLAN_COOKIE_NAME}=${encodeURIComponent(
-        planId.trim()
+        validId
       )}; Path=/; Max-Age=${THIRTY_DAYS_SECONDS}; SameSite=Lax`;
     } else {
       document.cookie = `${SELECTED_PLAN_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`;
@@ -20,8 +26,8 @@ export function persistSelectedPlanId(planId: string | null): void {
 
   if (typeof window !== "undefined") {
     try {
-      if (planId && planId.trim().length > 0) {
-        window.localStorage.setItem(SELECTED_PLAN_STORAGE_KEY, planId.trim());
+      if (validId) {
+        window.localStorage.setItem(SELECTED_PLAN_STORAGE_KEY, validId);
       } else {
         window.localStorage.removeItem(SELECTED_PLAN_STORAGE_KEY);
       }
@@ -38,7 +44,8 @@ export function readSelectedPlanIdFromStorage(): string | null {
 
   try {
     const value = window.localStorage.getItem(SELECTED_PLAN_STORAGE_KEY);
-    return value && value.trim().length > 0 ? value.trim() : null;
+    const trimmed = value?.trim() ?? "";
+    return isValidUuid(trimmed) ? trimmed : null;
   } catch {
     return null;
   }

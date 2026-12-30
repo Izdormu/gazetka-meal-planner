@@ -105,16 +105,36 @@ export const plDictionary: Dictionary = {
       },
     },
     activeFlyersBadge: "aktywne gazetki",
+    activeDealsBadge: "promocji",
     noActiveFlyersBadge: "brak aktywnej gazetki",
+    noActiveDealsNextBlocked:
+      "Ten sklep nie ma teraz żadnych aktywnych promocji. Wybierz inny sklep lub tryb Mix.",
     daysLabel: "Liczba dni planu",
     daysSuffix: "dni",
     householdLabel: "Liczba osób",
-    budgetLabel: "Budżet tygodniowy (zł)",
+    budgetLabel: "Budżet na cały plan (zł)",
+    planBudgetLabelPrefix: "Budżet na cały plan",
+    budgetPerPersonDayPrefix: "To około",
+    budgetPerPersonDaySuffix: "zł / os. / dzień",
     budgetPlaceholder: "np. 200",
     budgetOptionalHint: "Opcjonalnie — Gemini postara się zmieścić w limicie.",
+    budgetTightWarning:
+      "Budżet jest napięty — dania będą prostsze i częściej się powtórzą. Rozważ włączenie podstawowych produktów.",
+    budgetComfortableHint: "Realistyczny budżet na ten plan.",
+    budgetTooLowErrorPrefix: "Minimalny realistyczny budżet dla tego planu to",
+    budgetTooHighErrorPrefix: "Maksymalny obsługiwany budżet dla tego planu to",
     exclusionsLabel: "Wykluczone składniki / alergeny",
     exclusionsPlaceholder: "np. orzechy, seler",
     addExclusionAria: "Dodaj wykluczenie",
+    exclusionTooShort: "Wpisz co najmniej 2 znaki.",
+    exclusionTooLong: "Maksymalnie 35 znaków na jedno wykluczenie.",
+    exclusionInvalidChars:
+      "Dozwolone są tylko litery, cyfry, spacje i myślnik.",
+    exclusionLimitReached: "Możesz dodać maksymalnie 12 wykluczeń.",
+    conflictVegeWarning:
+      "Tryb Wegetariański bez jajek i nabiału mocno ogranicza wybór — włącz „Gazetka + podstawowe produkty”, jeśli plan będzie zbyt ubogi.",
+    conflictHighProteinWarning:
+      "Wykluczono wiele źródeł białka w trybie Wysokie Białko — wybór produktów z gazetki może być ograniczony.",
     quickAllergensLabel: "Szybki wybór",
     quickAllergens: ["laktoza", "gluten", "orzechy", "ryby", "soja", "jaja"],
     summaryTitle: "Podsumowanie planu",
@@ -137,12 +157,18 @@ export const plDictionary: Dictionary = {
     errors: {
       unauthorized: "Zaloguj się, aby wygenerować i zapisać plan posiłków.",
       invalidRequest: "Sprawdź wybrane parametry planu i spróbuj ponownie.",
+      budgetTooLow:
+        "Podany budżet jest zbyt niski dla wybranej liczby dni, osób i trybu. Zwiększ kwotę lub zmniejsz liczbę dni/osób.",
+      budgetTooHigh:
+        "Podany budżet przekracza dopuszczalny limit dla tego planu (maks. 5 000 zł i 250 zł / os. / dzień).",
       noActiveFlyers:
         "Brak aktywnych gazetek na dziś dla wybranego sklepu. Dodaj i opublikuj gazetkę w panelu /admin/flyers.",
       noMatchingDeals:
         "Po zastosowaniu wykluczeń nie zostały żadne produkty promocyjne. Zmień sklep lub usuń część wykluczeń.",
       tooFewDeals:
-        "W wybranej gazetce jest zbyt mało produktów (mniej niż 5), aby ułożyć pełny jadłospis. Włącz opcję „Gazetka + podstawowe produkty” lub przełącz sklep na „Mix (Biedronka + Lidl)”.",
+        "Po filtrowaniu zostało zbyt mało produktów promocyjnych, aby ułożyć jadłospis. Włącz opcję „Gazetka + podstawowe produkty”, zmniejsz liczbę dni lub przełącz sklep na „Mix”.",
+      noHighProteinDeals:
+        "Brak produktów wysokobiałkowych (≥ 10 g białka / 100 g) po zastosowaniu Twoich wykluczeń. Zmień tryb, przełącz na Mix albo włącz podstawowe produkty.",
       timeout:
         "Generowanie planu przekroczyło limit czasu serwera (504). Spróbuj ponownie — przy małej gazetce pomóż modelowi, włączając podstawowe produkty lub wybierając mniej dni.",
       rateLimited:
@@ -152,7 +178,7 @@ export const plDictionary: Dictionary = {
       aiFailed:
         "Nie udało się wygenerować planu przez Gemini AI. Spróbuj ponownie za chwilę.",
       invalidAiOutput:
-        "Model zwrócił nieprawidłowy plan (spoza aktywnej gazetki). Spróbuj wygenerować jeszcze raz.",
+        "Model zwrócił nieprawidłowy plan (spoza aktywnej gazetki lub niepełny). Spróbuj wygenerować jeszcze raz.",
       saveFailed:
         "Nie udało się zapisać planu w bazie Supabase. Spróbuj ponownie.",
       generic: "Wystąpił nieoczekiwany błąd podczas generowania planu.",
@@ -295,6 +321,10 @@ export const plDictionary: Dictionary = {
         "Ten produkt jest już w Twoim koszyku z planu posiłków.",
       manualOnlyAction:
         "Tę akcję można wykonać tylko dla ręcznie dodanych dodatków.",
+      expiredDeal:
+        "Ta promocja pochodzi z wygasłej lub nieaktywnej gazetki i nie można jej dodać.",
+      manualLimitReached:
+        "Osiągnięto limit 30 dodatkowych produktów w jednym planie.",
     },
   },
   profile: {
@@ -332,6 +362,12 @@ export const plDictionary: Dictionary = {
     savedSuccess: "Preferencje zostały zapisane.",
     savedLocallyHint:
       "Zapisano podgląd preferencji. Pełna synchronizacja z tabelą user_profiles działa po zalogowaniu.",
+    invalidBudgetError:
+      "Podaj budżet od 15 do 5 000 zł albo zostaw pole puste.",
+    invalidExclusionError:
+      "Wykluczenie musi mieć 2–35 znaków (tylko litery, cyfry, spacje i myślnik, maks. 12 pozycji).",
+    saveFailedError:
+      "Nie udało się zapisać preferencji profilu. Spróbuj ponownie.",
     adminSectionTitle: "Panel administratora",
     adminSectionDescription:
       "Dodawaj nowe gazetki Biedronki i Lidla oraz zarządzaj aktywnymi i wygasłymi promocjami.",

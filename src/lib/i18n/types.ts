@@ -51,16 +51,31 @@ export interface Dictionary {
       exclusions: { title: string; subtitle: string };
     };
     activeFlyersBadge: string;
+    activeDealsBadge: string;
     noActiveFlyersBadge: string;
+    noActiveDealsNextBlocked: string;
     daysLabel: string;
     daysSuffix: string;
     householdLabel: string;
     budgetLabel: string;
+    planBudgetLabelPrefix: string;
+    budgetPerPersonDayPrefix: string;
+    budgetPerPersonDaySuffix: string;
     budgetPlaceholder: string;
     budgetOptionalHint: string;
+    budgetTightWarning: string;
+    budgetComfortableHint: string;
+    budgetTooLowErrorPrefix: string;
+    budgetTooHighErrorPrefix: string;
     exclusionsLabel: string;
     exclusionsPlaceholder: string;
     addExclusionAria: string;
+    exclusionTooShort: string;
+    exclusionTooLong: string;
+    exclusionInvalidChars: string;
+    exclusionLimitReached: string;
+    conflictVegeWarning: string;
+    conflictHighProteinWarning: string;
     quickAllergensLabel: string;
     quickAllergens: readonly string[];
     summaryTitle: string;
@@ -80,9 +95,12 @@ export interface Dictionary {
     errors: {
       unauthorized: string;
       invalidRequest: string;
+      budgetTooLow: string;
+      budgetTooHigh: string;
       noActiveFlyers: string;
       noMatchingDeals: string;
       tooFewDeals: string;
+      noHighProteinDeals: string;
       timeout: string;
       rateLimited: string;
       aiUnconfigured: string;
@@ -209,6 +227,8 @@ export interface Dictionary {
       removeFailed: string;
       alreadyInList: string;
       manualOnlyAction: string;
+      expiredDeal: string;
+      manualLimitReached: string;
     };
   };
   profile: {
@@ -243,6 +263,9 @@ export interface Dictionary {
     savePreferencesCta: string;
     savedSuccess: string;
     savedLocallyHint: string;
+    invalidBudgetError: string;
+    invalidExclusionError: string;
+    saveFailedError: string;
     adminSectionTitle: string;
     adminSectionDescription: string;
     adminFlyersCta: string;

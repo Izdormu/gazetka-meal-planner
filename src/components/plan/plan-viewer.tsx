@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -92,6 +92,7 @@ export function PlanViewer({
   const [copyingMealId, setCopyingMealId] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
   const [isDeletingPlan, setIsDeletingPlan] = useState<boolean>(false);
+  const actionInFlightRef = useRef<boolean>(false);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -123,6 +124,8 @@ export function PlanViewer({
   }
 
   async function handleSwapMeal(meal: MealRow) {
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setActionFeedback(null);
     setSwappingMealId(meal.id);
 
@@ -203,11 +206,14 @@ export function PlanViewer({
         message: dict.planView.swapFailed,
       });
     } finally {
+      actionInFlightRef.current = false;
       setSwappingMealId(null);
     }
   }
 
   async function handleCookTwoDays(meal: MealRow) {
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setActionFeedback(null);
     setCopyingMealId(meal.id);
 
@@ -260,6 +266,7 @@ export function PlanViewer({
         message: dict.planView.cookTwoDaysFailed,
       });
     } finally {
+      actionInFlightRef.current = false;
       setCopyingMealId(null);
     }
   }
