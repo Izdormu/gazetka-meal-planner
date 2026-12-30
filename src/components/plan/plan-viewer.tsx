@@ -272,6 +272,8 @@ export function PlanViewer({
   }
 
   async function handleDeletePlan() {
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setActionFeedback(null);
     setIsDeletingPlan(true);
 
@@ -301,6 +303,7 @@ export function PlanViewer({
         message: dict.planView.deletePlanFailed,
       });
     } finally {
+      actionInFlightRef.current = false;
       setIsDeletingPlan(false);
     }
   }

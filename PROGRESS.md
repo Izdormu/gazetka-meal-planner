@@ -28,11 +28,12 @@
 | **#10-flyers-sources** | `1567035` | Compact collapsible Quick Flyer PDF Sources card on `/admin/flyers` (`src/lib/flyers/sources.ts`, PL/UA) | Done |
 | **#12** | `fd522d6` | Quick-add promo fruits & extra flyer deals on `/shopping` (`012_shopping_items_manual.sql`, protected manual items, CRUD APIs, PL/UA UI) | Done |
 | **#12-fix** | `c43872a` | Fix `generate_plan` failure: pin `@google/genai` client to `v1beta` (`-preview` models) + `ThinkingLevel.MINIMAL` for Flash-Lite/3-Flash/4-Helium & `LOW` for 3.6/3.8/4-Hydrogen | Done |
-| **#13** | *(pending)* | Edge-Case Hardening — Realistic budget thresholds, household cap (`1..6`), exclusion sanitization & injection defense, Polish synonym deal filtering, quota fairness (`*_failed`), `meals` rollback, manual cart guards, UUID validation, double-click guards & automated edge-case suite | Done |
+| **#13** | `a695653` | Edge-Case Hardening — Realistic budget thresholds, household cap (`1..6`), exclusion sanitization & injection defense, Polish synonym deal filtering, quota fairness (`*_failed`), `meals` rollback, manual cart guards, UUID validation, double-click guards & automated edge-case suite | Done |
+| **#14** | *(pending)* | Auth & Double-Click Hardening — Magic Link `useRef` locks, 60s per-email `sessionStorage` cooldown, emerald inbox confirmation w/ Google fallback, smart rate-limit & iOS PKCE mismatch diagnostics, authenticated `/auth/callback` & `/login` redirects, and `handleDeletePlan` / `handleAddManualDeal` ref locks | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#13)
+## Summary of Latest Steps (#5–#14)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -157,7 +158,7 @@
 - Expanded `applyModelThinkingConfig()` with `MINIMAL_THINKING_MODELS` (`gemini-4-helium`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-3.1-flash-lite-preview`, `gemini-3-flash-preview`) and `LOW_THINKING_MODELS` (`gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`), verified live via `@google/genai` SDK (`491ms–2221ms`, `200 OK`).
 - Added markdown code-fence stripping before `JSON.parse()` in `POST /api/generate-plan`.
 
-### Крок #13 — Edge-Case Hardening, Realistic Guardrails & Automated Verification Suite
+### Крок #13 (`a695653`) — Edge-Case Hardening, Realistic Guardrails & Automated Verification Suite
 - **Shared validation & budget rules (`src/lib/plan-validation.ts`, `src/lib/schemas.ts`):**
   - Standard modes: block `< 10 zł/os./day` or `< 15 zł` total, amber warning `10–18 zł/os./day`, green `>= 18 zł/os./day`.
   - `high_protein`: block `< 15 zł/os./day` or `< 20 zł` total, amber warning `15–25 zł/os./day`, green `>= 25 zł/os./day`.
@@ -177,6 +178,21 @@
   - Added synchronous double-click guards (`useRef`) in `PlanGeneratorWizard` and `PlanViewer`, validated UUID cookies/query params via `isValidUuid()`, and added inline error alerts & bounds in `ProfileShell`. Fixed typo `mniej` → `менше` in `src/lib/i18n/ua.ts`.
 - **Automated verification (`scripts/verify-edge-cases.ts`):**
   - Added 9-group `node:assert/strict` suite covering the real `Lidl + 7d + 12 os + high_protein + 1 PLN` crash-test, budget thresholds, extreme/invalid budgets, household/days bounds, prompt-injection & newline defense, synonym filtering, high-protein/conflict rules, and schema/UUID guards. All 9 checks + `verify-package-math.ts` + `tsc` + `lint` + `build` passed with 0 errors/warnings.
+
+### Крок #14 — Login / Magic Link Hardening, iOS PKCE Diagnostics, 60s Cooldown & Double-Click Locks
+- **Auth helpers (`src/lib/auth/magic-link.ts`):**
+  - Added `MAGIC_LINK_COOLDOWN_SEC = 60`, `normalizeAuthEmail()`, `isRateLimitAuthError()` (`429`, `over_email_send_rate_limit`, `security purposes`, etc.), `parseCooldownSecondsFromError()`, `classifyCallbackError()` (`browser_mismatch` for missing PKCE verifier vs `link_expired`), and per-email `sessionStorage` helpers (`readMagicLinkCooldownRemaining`, `writeMagicLinkCooldown`).
+- **Hardened `/auth/callback` & `/login` (`src/app/auth/callback/route.ts`, `src/app/login/page.tsx`):**
+  - Inspects `code`, `token_hash`+`type`, `error_code`, and `error_description` params; distinguishes `?error=browser_mismatch` (iOS Gmail opening in another browser/webview) vs `?error=link_expired`, while preserving `next`.
+  - Redirects already-authenticated users cleanly to `safeNext` (`/plan`) on both `/auth/callback` and `/login` instead of showing stale expired-link errors.
+- **Upgraded `LoginForm` (`src/components/auth/login-form.tsx`) & PL/UA copy (`types.ts`, `pl.ts`, `ua.ts`):**
+  - Added synchronous `useRef` locks (`magicLinkSubmittingRef`, `googleSubmittingRef`) blocking rapid double-taps on both Magic Link and Google OAuth buttons.
+  - Added 60-second per-email cooldown persisted in `sessionStorage` with live `1s` countdown (resilient to iOS background tab throttling) disabling both the initial send button and the resend button.
+  - Upgraded the sent confirmation card with emerald styling, recipient email, ~1 min arrival & Spam/Promotions hint, same-browser iOS/PKCE hint, resend countdown, change-email action, and inline **"Kontynuuj z Google"** fallback button.
+  - Reactive `errorKind` state translates errors immediately on `PL | UA` switching.
+- **Double-click audit fixes & tests:**
+  - Hardened `handleDeletePlan()` in `plan-viewer.tsx` (`actionInFlightRef`) and `handleAddManualDeal()` in `shopping-shell.tsx` (`addingDealIdsRef`).
+  - Added auth helper test group #10 in `scripts/verify-edge-cases.ts` (10/10 PASS). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
 ---
 

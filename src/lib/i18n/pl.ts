@@ -388,8 +388,25 @@ export const plDictionary: Dictionary = {
     magicLinkSentTitle: "Sprawdź swoją skrzynkę",
     magicLinkSentDescription:
       "Wysłaliśmy jednorazowy link do logowania (Magic Link). Kliknij go na tym urządzeniu, aby się zalogować.",
+    magicLinkSentToLabel: "Link wysłano na adres",
+    magicLinkSentArriveHint:
+      "Wiadomość powinna dotrzeć w ciągu ok. 1 minuty. Sprawdź też foldery Spam lub Oferty.",
+    magicLinkSameBrowserHint:
+      "Ważne (szczególnie na iPhone / iOS): otwórz link w tej samej przeglądarce, w której wysłałeś prośbę o logowanie.",
+    magicLinkGoogleFallbackHint:
+      "E-mail nie dotarł? Zaloguj się od razu jednym kliknięciem przez Google:",
+    magicLinkResendCta: "Wyślij link ponownie",
+    magicLinkResendWaitPrefix: "Wyślij ponownie za",
+    magicLinkSecondsUnit: "s",
+    changeEmailCta: "Użyj innego adresu e-mail",
     sendAnotherLink: "Wyślij link na inny adres",
     invalidEmailError: "Podaj poprawny adres e-mail.",
+    rateLimitError:
+      "Zbyt wiele prób wysłania linku w krótkim czasie. Odczekaj chwilę przed kolejną próbą albo zaloguj się od razu przez Google.",
+    browserMismatchError:
+      "Link został otwarty w innej przeglądarce niż ta, w której go wysłano (częste w aplikacji Gmail na iOS). Otwórz go w tej samej przeglądarce lub zaloguj się przez Google.",
+    linkExpiredError:
+      "Link logowania wygasł lub został już użyty (wysłanie nowego linku unieważnia poprzedni). Poproś o nowy link lub zaloguj się przez Google.",
     genericAuthError:
       "Nie udało się rozpocząć logowania. Sprawdź połączenie lub konfigurację Supabase.",
     callbackError:

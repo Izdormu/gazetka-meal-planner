@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { LoginForm } from "@/components/auth/login-form";
 import {
   LoginFooterNote,
@@ -8,6 +9,7 @@ import {
 import { sanitizeNextPath } from "@/lib/auth/redirect";
 import { getDictionary } from "@/lib/i18n";
 import { getSupabaseConfig } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
 
 const dict = getDictionary("pl");
 
@@ -16,22 +18,34 @@ export const metadata: Metadata = {
 };
 
 interface LoginPageProps {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: string; error_code?: string; next?: string }>;
 }
 
 async function LoginFormSection({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: string; error_code?: string; next?: string }>;
 }) {
-  const { error, next } = await searchParams;
+  const { error, error_code, next } = await searchParams;
   const safeNext = sanitizeNextPath(next);
   const { isConfigured } = getSupabaseConfig();
+
+  if (isConfigured) {
+    const supabase = await createClient();
+    if (supabase) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        redirect(safeNext);
+      }
+    }
+  }
 
   return (
     <LoginForm
       isSupabaseConfigured={isConfigured}
-      initialError={error}
+      initialError={error_code || error}
       nextPath={safeNext}
     />
   );

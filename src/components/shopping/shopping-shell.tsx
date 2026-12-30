@@ -194,6 +194,7 @@ export function ShoppingShell({
   // Refs read/written strictly inside event handlers & effects (latest-wins race guard).
   const requestSeqRef = useRef<Record<string, number>>({});
   const inFlightItemsRef = useRef<Set<string>>(new Set());
+  const addingDealIdsRef = useRef<Set<string>>(new Set());
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Sync cleanly when router.refresh() returns fresh server props without clobbering active toggles/qty/deletes.
@@ -595,7 +596,8 @@ export function ShoppingShell({
   }
 
   async function handleAddManualDeal(deal: DealSummary) {
-    if (!activeBundle || addingDealIds[deal.id]) return;
+    if (!activeBundle || addingDealIdsRef.current.has(deal.id)) return;
+    addingDealIdsRef.current.add(deal.id);
     setErrorMessage(null);
 
     if (refreshTimerRef.current) {
@@ -652,6 +654,7 @@ export function ShoppingShell({
         err instanceof Error ? err.message : dict.shopping.quickAdd.addFailed
       );
     } finally {
+      addingDealIdsRef.current.delete(deal.id);
       setAddingDealIds((prev) => {
         const next = { ...prev };
         delete next[deal.id];

@@ -382,8 +382,25 @@ export const uaDictionary: Dictionary = {
     magicLinkSentTitle: "Перевірте пошту",
     magicLinkSentDescription:
       "Ми надіслали одноразове посилання для входу (Magic Link). Натисніть його на цьому пристрої, щоб увійти.",
+    magicLinkSentToLabel: "Посилання надіслано на адресу",
+    magicLinkSentArriveHint:
+      "Лист має прийти протягом ~1 хвилини. Перевірте також папки Спам або Промоакції.",
+    magicLinkSameBrowserHint:
+      "Важливо (особливо на iPhone / iOS): відкрийте посилання в тому самому браузері, з якого надсилали запит.",
+    magicLinkGoogleFallbackHint:
+      "Лист не прийшов? Увійдіть миттєво в один клік через Google:",
+    magicLinkResendCta: "Надіслати посилання ще раз",
+    magicLinkResendWaitPrefix: "Надіслати повторно через",
+    magicLinkSecondsUnit: "с",
+    changeEmailCta: "Використати інший e-mail",
     sendAnotherLink: "Надіслати на іншу адресу",
     invalidEmailError: "Введіть коректну адресу e-mail.",
+    rateLimitError:
+      "Забагато спроб надіслати посилання за короткий час. Зачекайте трохи перед наступною спробою або увійдіть миттєво через Google.",
+    browserMismatchError:
+      "Посилання відкрито в іншому браузері, ніж той, у якому його запитали (часто в Gmail на iOS). Відкрийте його в тому самому браузері або увійдіть через Google.",
+    linkExpiredError:
+      "Посилання для входу застаріло або вже використане (нове посилання робить попереднє недійсним). Запросіть нове або увійдіть через Google.",
     genericAuthError:
       "Не вдалося розпочати вхід. Перевірте з’єднання або налаштування Supabase.",
     callbackError:

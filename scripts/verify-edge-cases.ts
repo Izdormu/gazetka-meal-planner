@@ -13,6 +13,12 @@ import {
   sanitizeExclusionTerm,
 } from "../src/lib/plan-validation";
 import {
+  classifyCallbackError,
+  isRateLimitAuthError,
+  normalizeAuthEmail,
+  parseCooldownSecondsFromError,
+} from "../src/lib/auth/magic-link";
+import {
   GeneratePlanRequestSchema,
   IngredientUsedSchema,
   UserProfileFormSchema,
@@ -515,6 +521,70 @@ test("IngredientUsedSchema amount_g cap, isValidUuid, and UserProfileFormSchema"
     }).success,
     false
   );
+});
+
+// 10. Auth Magic Link helpers & PKCE callback classification
+test("Auth helpers: email normalization, rate-limit detection, cooldown parse & PKCE mismatch", () => {
+  assert.equal(normalizeAuthEmail("  User@Example.PL "), "user@example.pl");
+
+  assert.equal(isRateLimitAuthError({ status: 429 }), true);
+  assert.equal(
+    isRateLimitAuthError({ code: "over_email_send_rate_limit" }),
+    true
+  );
+  assert.equal(
+    isRateLimitAuthError({
+      message: "For security purposes, you can only request this after 42 seconds.",
+    }),
+    true
+  );
+  assert.equal(
+    isRateLimitAuthError({ message: "Email rate limit exceeded" }),
+    true
+  );
+  assert.equal(
+    isRateLimitAuthError({ status: 400, message: "Invalid login credentials" }),
+    false
+  );
+
+  assert.equal(
+    parseCooldownSecondsFromError({
+      message: "For security purposes, you can only request this after 42 seconds.",
+    }),
+    42
+  );
+  assert.equal(
+    parseCooldownSecondsFromError({
+      message: "For security purposes, you can only request this after 120 seconds.",
+    }),
+    60
+  );
+  assert.equal(
+    parseCooldownSecondsFromError({ message: "Too many requests" }),
+    60
+  );
+
+  assert.equal(
+    classifyCallbackError({
+      code: "bad_code_verifier",
+      message: "PKCE code verifier not found in storage.",
+    }),
+    "browser_mismatch"
+  );
+  assert.equal(
+    classifyCallbackError({
+      message: "both auth code and code verifier should be non-empty",
+    }),
+    "browser_mismatch"
+  );
+  assert.equal(
+    classifyCallbackError({
+      code: "otp_expired",
+      message: "Email link is invalid or has expired",
+    }),
+    "link_expired"
+  );
+  assert.equal(classifyCallbackError(null), "link_expired");
 });
 
 console.log(`\nAll ${passed} edge-case checks passed.`);
