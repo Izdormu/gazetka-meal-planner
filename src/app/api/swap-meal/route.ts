@@ -5,6 +5,11 @@ import {
 } from "@/lib/ai/gemini";
 import { logAiUsage } from "@/lib/ai-usage";
 import { filterDealsForPlan } from "@/lib/flyers/deal-filters";
+import {
+  formatStaplesForPrompt,
+  MAX_SWAP_MEAL_PROMPT_DEALS,
+  selectAndFormatDealsForPrompt,
+} from "@/lib/flyers/prompt-catalog";
 import { getDictionary } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n/server";
 import { MODE_INSTRUCTIONS, normalizePlanMode } from "@/lib/modes";
@@ -406,24 +411,17 @@ export async function POST(request: Request) {
     }),
   ];
 
-  const dealsCatalog = activeDeals.map((deal) => ({
-    id: deal.id,
-    store: flyerStoreById.get(deal.flyer_id) ?? "biedronka",
-    name: deal.name,
-    category: deal.category,
-    package_weight_g: deal.package_weight_g,
-    promo_price_pln: Number(deal.promo_price_pln),
-    macros_per_100g: deal.macros_per_100g,
-  }));
+  const { header: dealsHeader, formattedCatalog: formattedDealsCatalog } =
+    selectAndFormatDealsForPrompt({
+      deals: activeDeals,
+      flyerStoreById,
+      mode: normalizedMode,
+      maxDeals: MAX_SWAP_MEAL_PROMPT_DEALS,
+      pinnedDealIds: existingDealIds,
+    });
 
-  const staplesCatalog = availableStaples.map((staple) => ({
-    id: staple.id,
-    name: staple.name,
-    category: staple.category,
-    package_weight_g: staple.package_weight_g,
-    estimated_price_pln: staple.estimated_price_pln,
-    macros_per_100g: staple.macros_per_100g,
-  }));
+  const { header: staplesHeader, formattedCatalog: formattedStaplesCatalog } =
+    formatStaplesForPrompt(availableStaples);
 
   const exclusionsConstraint =
     normalizedExclusions.length > 0
@@ -442,8 +440,8 @@ export async function POST(request: Request) {
 
   const languageRule =
     activeLocale === "ua"
-      ? "5. LANGUAGE: Write `title` and `recipe_steps[].instruction` in natural Ukrainian (UA). For `ingredients_used[].name`, keep the original Polish supermarket product name from ACTIVE_DEALS/OPTIONAL_STORE_STAPLES intact (you may add a short Ukrainian translation in parentheses if helpful). Keep `recipe_steps` concise (2–5 steps)."
-      : "5. LANGUAGE: Write `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise (2–5 steps).";
+      ? "5. LANGUAGE: Write `title` and `recipe_steps[].instruction` in natural Ukrainian (UA). For `ingredients_used[].name`, keep the original Polish supermarket product name from ACTIVE_DEALS/OPTIONAL_STORE_STAPLES intact (you may add a short Ukrainian translation in parentheses if helpful). Keep `recipe_steps` concise (2–4 short steps)."
+      : "5. LANGUAGE: Write `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise (2–4 short steps).";
 
   const promptParts = [
     "You are an expert Polish meal planner and Zero Waste grocery optimizer.",
@@ -468,14 +466,16 @@ export async function POST(request: Request) {
     JSON.stringify(openedPackages),
     "",
     "ACTIVE_DEALS:",
-    JSON.stringify(dealsCatalog),
+    dealsHeader,
+    formattedDealsCatalog,
   ];
 
-  if (planHasStaples && staplesCatalog.length > 0) {
+  if (planHasStaples && availableStaples.length > 0) {
     promptParts.push(
       "",
       "OPTIONAL_STORE_STAPLES:",
-      JSON.stringify(staplesCatalog)
+      staplesHeader,
+      formattedStaplesCatalog
     );
   }
 

@@ -32,11 +32,12 @@
 | **#14** | `fb4c4e5` | Auth & Double-Click Hardening — Magic Link `useRef` locks, 60s per-email `sessionStorage` cooldown, emerald inbox confirmation w/ Google fallback, smart rate-limit & iOS PKCE mismatch diagnostics, authenticated `/auth/callback` & `/login` redirects, and `handleDeletePlan` / `handleAddManualDeal` ref locks | Done |
 | **#14-fix** | `c78b968` | Lower Magic Link resend cooldown from 60s to 30s (`MAGIC_LINK_COOLDOWN_SEC = 30`), confirm non-rate-limit errors never trigger cooldown, update test #10 | Done |
 | **#14-hide-ml** | `729400c` | Temporarily hide Magic Link login behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` flag until custom domain + Resend SMTP is ready (Google OAuth only by default) | Done |
-| **#15** | *(pending)* | Admin Flyers UX Fix — Allow editing flyer `store` (`biedronka` ↔ `lidl`) alongside dates (`PATCH /api/flyers/[id]`), auto-reset upload inputs after parse & preview table after publish, plus `isPublishingRef` double-click lock | Done |
+| **#15** | `654d29b` | Admin Flyers UX Fix — Allow editing flyer `store` (`biedronka` ↔ `lidl`) alongside dates (`PATCH /api/flyers/[id]`), auto-reset upload inputs after parse & preview table after publish, plus `isPublishingRef` double-click lock | Done |
+| **#16** | *(pending)* | Fix `generate-plan` Mix/5-day failure — Reorder `generate_plan` cascade (`gemini-3-flash-preview` first), add compact pipe-delimited `prompt-catalog.ts` (~7× smaller, deduplicated & store/category balanced), tighten step verbosity, raise primary timeout to `32s`, add `aiOverloaded` PL/UA message & test #11 | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#15)
+## Summary of Latest Steps (#5–#16)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -207,7 +208,7 @@
 - Updated `profile.guestDescription` in `src/lib/i18n/pl.ts` and `src/lib/i18n/ua.ts` to reference Google login only.
 - Documented `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` in `.env.example`. `/auth/callback` kept intact for Google OAuth PKCE and instant future re-enablement.
 
-### Крок #15 — Admin Flyers Store Editing & Auto-Reset Inputs / Preview Table
+### Крок #15 (`654d29b`) — Admin Flyers Store Editing & Auto-Reset Inputs / Preview Table
 - Extended `UpdateFlyerDatesSchema` (and exported `UpdateFlyerSchema` alias) in `src/lib/schemas.ts` with optional `store: StoreSlugSchema.optional()`.
 - Updated `PATCH /api/flyers/[id]` (`src/app/api/flyers/[id]/route.ts`) to update `store` alongside `valid_from` / `valid_to` (deals automatically follow their parent flyer's `store`).
 - Updated PL/UA labels in `src/lib/i18n/{types,pl,ua}.ts` (`Edytuj` / `Редагувати`, `Zapisz zmiany` / `Зберегти зміни`, `storeShort`, updated success/error notices).
@@ -215,6 +216,17 @@
   - Added 2-column **Biedronka / Lidl** selector inside the inline edit panel on published flyers (`editStore` state synced in `startEditingFlyerDates`, persisted & reflected in `handleSaveFlyerDates`).
   - Added `clearUploadInputs()` clearing PDF file, PDF URL, images, and DOM file input `.value` refs; invoked automatically on successful parse inside `runParseWithAutoFallback()` (preserved on retries/errors).
   - Added synchronous `isPublishingRef` double-click guard to `handlePublish()` and automatically cleared `rows`, `parsedWithModel`, and upload inputs immediately after successful publish.
+
+### Крок #16 — Fix `generate-plan` Mix/5-Day Failure (Cascade Reorder, Compact Prompt Catalog & Timeouts)
+- **Root cause (Vercel prod logs `dpl_4EMZ8x9RcUGN2a3HLcuio8JFFFc4`, `14:47 UTC` + live SDK probe):**
+  - `Mix (Biedronka + Lidl)` had **191 active deals** across 5 flyers (`53,945` chars / ~18k input tokens as verbose JSON).
+  - `gemini-3.6-flash` (#1) hung `>15s` even on a trivial 16-token prompt, burning its 20s timeout before aborting.
+  - `gemini-3-flash-preview` (#2) succeeded on a compact 70-deal 5-day prompt in **`20.28s`**, so the old `18s` fallback timeout aborted it ~2s before completion.
+  - `gemini-3.5-flash-lite` (#3) hit a transient Google `503 UNAVAILABLE` spike.
+- Reordered `TASK_MODEL_CASCADES.generate_plan` in `src/lib/ai/models.ts` to **`gemini-3-flash-preview` → `gemini-3.5-flash-lite` → `gemini-3.6-flash`** (all 3 task cascades remain strictly disjoint) and updated `DEFAULT_GEMINI_MODEL` in `src/lib/ai/gemini.ts`.
+- Created `src/lib/flyers/prompt-catalog.ts`: deduplicates deals by `(store, normalized name)` (preferring `pinnedDealIds`, then cheapest price), selects a mode-aware store/category-balanced subset (`MAX_GENERATE_PLAN_PROMPT_DEALS = 75`, `MAX_SWAP_MEAL_PROMPT_DEALS = 85`), and outputs a compact pipe-delimited table (~7× smaller than JSON: `7,437` vs `51,959` chars).
+- Updated `POST /api/generate-plan` and `POST /api/swap-meal` to use `prompt-catalog.ts` (keeping full `availableDeals` for grounding validation and `pinnedDealIds` for Zero Waste reuse), tightened `recipe_steps` verbosity (`2–3` short steps, max 12 words), tuned `generate-plan` timeouts (`32s / 18s / 14s`, `totalBudgetMs: 53s`), and added dedicated localized `generator.errors.aiOverloaded` PL/UA message for `503`/`429`.
+- Added test #11 in `scripts/verify-edge-cases.ts` (`11/11 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
 ---
 

@@ -8,6 +8,11 @@ import {
   filterDealsForPlan,
   hasHighProteinOption,
 } from "@/lib/flyers/deal-filters";
+import {
+  formatStaplesForPrompt,
+  MAX_GENERATE_PLAN_PROMPT_DEALS,
+  selectAndFormatDealsForPrompt,
+} from "@/lib/flyers/prompt-catalog";
 import { getDictionary } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n/server";
 import { calculateWholePackageShopping } from "@/lib/meal-plan-calculator";
@@ -319,18 +324,13 @@ export async function POST(request: Request) {
     );
   }
 
-  const dealsCatalog = availableDeals.map((deal) => ({
-    id: deal.id,
-    store: flyerStoreById.get(deal.flyer_id) ?? "biedronka",
-    name: deal.name,
-    category: deal.category,
-    package_weight_g: deal.package_weight_g,
-    promo_price_pln: Number(deal.promo_price_pln),
-    regular_price_pln:
-      deal.regular_price_pln === null ? null : Number(deal.regular_price_pln),
-    promo_condition: deal.promo_condition,
-    macros_per_100g: deal.macros_per_100g,
-  }));
+  const { header: dealsHeader, formattedCatalog: formattedDealsCatalog } =
+    selectAndFormatDealsForPrompt({
+      deals: availableDeals,
+      flyerStoreById,
+      mode,
+      maxDeals: MAX_GENERATE_PLAN_PROMPT_DEALS,
+    });
 
   const availableStaples = include_staples
     ? getAvailableStoreStaples(normalizedExclusions, mode)
@@ -349,14 +349,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const staplesCatalog = availableStaples.map((staple) => ({
-    id: staple.id,
-    name: staple.name,
-    category: staple.category,
-    package_weight_g: staple.package_weight_g,
-    estimated_price_pln: staple.estimated_price_pln,
-    macros_per_100g: staple.macros_per_100g,
-  }));
+  const { header: staplesHeader, formattedCatalog: formattedStaplesCatalog } =
+    formatStaplesForPrompt(availableStaples);
 
   const budgetConstraint =
     weekly_budget_pln !== null
@@ -385,8 +379,8 @@ export async function POST(request: Request) {
 
   const languageRule =
     activeLocale === "ua"
-      ? "6. LANGUAGE: Write every `title` and `recipe_steps[].instruction` in natural Ukrainian (UA). For `ingredients_used[].name`, keep the original Polish supermarket product name from ACTIVE_DEALS/OPTIONAL_STORE_STAPLES intact (you may add a short Ukrainian translation in parentheses if helpful). Keep `recipe_steps` concise and practical (2–5 steps per meal)."
-      : "6. LANGUAGE: Write every `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep `recipe_steps` concise and practical (2–5 steps per meal).";
+      ? "6. LANGUAGE: Write every `title` and `recipe_steps[].instruction` in natural Ukrainian (UA). For `ingredients_used[].name`, keep the original Polish supermarket product name from ACTIVE_DEALS/OPTIONAL_STORE_STAPLES intact (you may add a short Ukrainian translation in parentheses if helpful). Keep recipe_steps very concise (2–3 short steps per meal, max 12 words per step)."
+      : "6. LANGUAGE: Write every `title`, `recipe_steps[].instruction`, and ingredient `name` in natural Polish (PL). Keep recipe_steps very concise (2–3 short steps per meal, max 12 words per step).";
 
   const promptParts = [
     "You are an expert Polish meal planner and Zero Waste grocery optimizer.",
@@ -404,14 +398,16 @@ export async function POST(request: Request) {
     "7. For `airfryer_15m` mode, every meal must have `prep_time_min` <= 15.",
     "",
     "ACTIVE_DEALS:",
-    JSON.stringify(dealsCatalog),
+    dealsHeader,
+    formattedDealsCatalog,
   ];
 
-  if (include_staples && staplesCatalog.length > 0) {
+  if (include_staples && availableStaples.length > 0) {
     promptParts.push(
       "",
       "OPTIONAL_STORE_STAPLES:",
-      JSON.stringify(staplesCatalog)
+      staplesHeader,
+      formattedStaplesCatalog
     );
   }
 
@@ -433,9 +429,10 @@ export async function POST(request: Request) {
           thinkingBudget: 0,
         },
       },
-      primaryTimeoutMs: 20_000,
+      primaryTimeoutMs: 32_000,
       fallbackTimeoutMs: 18_000,
       lastFallbackTimeoutMs: 14_000,
+      totalBudgetMs: 53_000,
     });
 
     usedModel = model;
@@ -494,7 +491,7 @@ export async function POST(request: Request) {
       /\b503\b|\b429\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand/i.test(message)
     ) {
       return NextResponse.json(
-        { error: dict.generator.errors.aiFailed },
+        { error: dict.generator.errors.aiOverloaded },
         { status: 503 }
       );
     }

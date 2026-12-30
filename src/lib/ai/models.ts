@@ -50,9 +50,9 @@ export const TASK_MODEL_CASCADES: Record<AiTask, readonly string[]> = {
     "gemini-3.8-flash",
   ],
   generate_plan: [
-    "gemini-3.6-flash",
     "gemini-3-flash-preview",
     "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
   ],
   swap_meal: [
     "gemini-3.1-flash-lite",

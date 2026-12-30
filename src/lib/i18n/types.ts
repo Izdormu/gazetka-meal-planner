@@ -105,6 +105,7 @@ export interface Dictionary {
       rateLimited: string;
       aiUnconfigured: string;
       aiFailed: string;
+      aiOverloaded: string;
       invalidAiOutput: string;
       saveFailed: string;
       generic: string;

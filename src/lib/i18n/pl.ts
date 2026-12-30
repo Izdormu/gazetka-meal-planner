@@ -177,6 +177,8 @@ export const plDictionary: Dictionary = {
         "Brak konfiguracji GEMINI_API_KEY po stronie serwera. Skontaktuj się z administratorem.",
       aiFailed:
         "Nie udało się wygenerować planu przez Gemini AI. Spróbuj ponownie za chwilę.",
+      aiOverloaded:
+        "Modele Gemini AI są chwilowo przeciążone (503). Odczekaj kilkanaście sekund i spróbuj ponownie.",
       invalidAiOutput:
         "Model zwrócił nieprawidłowy plan (spoza aktywnej gazetki lub niepełny). Spróbuj wygenerować jeszcze raz.",
       saveFailed:

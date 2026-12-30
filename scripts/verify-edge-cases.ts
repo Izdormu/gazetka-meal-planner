@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { TASK_MODEL_CASCADES } from "../src/lib/ai/models";
 import {
   filterDealsForPlan,
   hasHighProteinOption,
 } from "../src/lib/flyers/deal-filters";
+import { selectAndFormatDealsForPrompt } from "../src/lib/flyers/prompt-catalog";
 import {
   clampHouseholdSize,
   detectDietExclusionConflict,
@@ -594,6 +596,116 @@ test("Auth helpers: email normalization, rate-limit detection, cooldown parse & 
     "link_expired"
   );
   assert.equal(classifyCallbackError(null), "link_expired");
+});
+
+// 11. Prompt catalog deduplication, store balancing, pinned deals & disjoint cascades
+test("Prompt catalog deduplicates, balances Mix stores, preserves pinned IDs & cascades stay disjoint", () => {
+  const flyerStoreById = new Map<string, "biedronka" | "lidl">([
+    ["fb1", "biedronka"],
+    ["fl1", "lidl"],
+  ]);
+
+  const deals = [
+    {
+      id: "d-b-dup-expensive",
+      flyer_id: "fb1",
+      name: "Pierś z kurczaka",
+      category: "Mięso",
+      package_weight_g: 500,
+      promo_price_pln: 14.99,
+      regular_price_pln: 22.99,
+      macros_per_100g: { kcal: 110, protein: 22, fat: 2, carbs: 0 },
+    },
+    {
+      id: "d-b-dup-cheap",
+      flyer_id: "fb1",
+      name: "  pierś z  kurczaka ",
+      category: "Mięso",
+      package_weight_g: 500,
+      promo_price_pln: 11.99,
+      regular_price_pln: 22.99,
+      macros_per_100g: { kcal: 110, protein: 22, fat: 2, carbs: 0 },
+    },
+    {
+      id: "d-b-pinned",
+      flyer_id: "fb1",
+      name: "Jogurt naturalny | gęsty",
+      category: "Nabiał",
+      package_weight_g: 400,
+      promo_price_pln: 4.5,
+      regular_price_pln: null,
+      macros_per_100g: { kcal: 62, protein: 4.5, fat: 3, carbs: 4.5 },
+    },
+    {
+      id: "d-l-1",
+      flyer_id: "fl1",
+      name: "Twaróg półtłusty",
+      category: "Nabiał",
+      package_weight_g: 250,
+      promo_price_pln: 3.99,
+      regular_price_pln: 5.99,
+      macros_per_100g: { kcal: 133, protein: 18, fat: 5, carbs: 3.5 },
+    },
+    {
+      id: "d-l-2",
+      flyer_id: "fl1",
+      name: "Brokuł świeży",
+      category: "Warzywa",
+      package_weight_g: 500,
+      promo_price_pln: 4.99,
+      regular_price_pln: 7.99,
+      macros_per_100g: { kcal: 34, protein: 2.8, fat: 0.4, carbs: 7 },
+    },
+    {
+      id: "d-b-veg",
+      flyer_id: "fb1",
+      name: "Pomidory malinowe",
+      category: "Warzywa",
+      package_weight_g: 500,
+      promo_price_pln: 6.99,
+      regular_price_pln: 9.99,
+      macros_per_100g: { kcal: 18, protein: 0.9, fat: 0.2, carbs: 3.9 },
+    },
+    {
+      id: "d-l-meat",
+      flyer_id: "fl1",
+      name: "Indyk filet",
+      category: "Mięso",
+      package_weight_g: 400,
+      promo_price_pln: 12.99,
+      regular_price_pln: 18.99,
+      macros_per_100g: { kcal: 105, protein: 24, fat: 1.5, carbs: 0 },
+    },
+  ];
+
+  const { selectedDeals, formattedCatalog, header } =
+    selectAndFormatDealsForPrompt({
+      deals,
+      flyerStoreById,
+      mode: "student",
+      maxDeals: 4,
+      pinnedDealIds: new Set(["d-b-pinned"]),
+    });
+
+  assert.equal(selectedDeals.length, 4);
+  const selectedIds = selectedDeals.map((d) => d.id);
+  assert.equal(selectedIds.includes("d-b-pinned"), true);
+  assert.equal(selectedIds.includes("d-b-dup-expensive"), false);
+  assert.equal(selectedIds.includes("d-b-dup-cheap"), true);
+  assert.equal(selectedIds.includes("d-l-meat"), true);
+  assert.ok(header.startsWith("FORMAT: id|store|"));
+  assert.equal(formattedCatalog.includes("Jogurt naturalny gęsty"), true);
+  assert.equal(formattedCatalog.split("\n").length, 4);
+
+  // Verify task cascades remain strictly disjoint and generate_plan starts with gemini-3-flash-preview.
+  assert.equal(TASK_MODEL_CASCADES.generate_plan[0], "gemini-3-flash-preview");
+  const seenModels = new Set<string>();
+  for (const models of Object.values(TASK_MODEL_CASCADES)) {
+    for (const model of models) {
+      assert.equal(seenModels.has(model), false, `Duplicate model ${model}`);
+      seenModels.add(model);
+    }
+  }
 });
 
 console.log(`\nAll ${passed} edge-case checks passed.`);
