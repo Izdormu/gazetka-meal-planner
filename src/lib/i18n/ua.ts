@@ -328,7 +328,7 @@ export const uaDictionary: Dictionary = {
     signedInAs: "Увійшли як",
     guestTitle: "Ви користуєтесь як гість",
     guestDescription:
-      "Увійдіть через Google або Magic Link, щоб зберігати плани та кошик у хмарі.",
+      "Увійдіть через Google, щоб зберігати плани та кошик у хмарі.",
     signInCta: "Увійти",
     signOutCta: "Вийти",
     signingOut: "Вихід...",

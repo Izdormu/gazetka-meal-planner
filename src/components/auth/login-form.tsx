@@ -34,6 +34,9 @@ import { sanitizeNextPath } from "@/lib/auth/redirect";
 import { MagicLinkFormSchema } from "@/lib/schemas";
 import { createClient } from "@/lib/supabase/client";
 
+const IS_MAGIC_LINK_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_MAGIC_LINK === "true";
+
 type LoginErrorKind =
   | "browser_mismatch"
   | "link_expired"
@@ -194,7 +197,13 @@ export function LoginForm({
   }
 
   async function sendMagicLink(targetEmail: string) {
-    if (magicLinkSubmittingRef.current || googleSubmittingRef.current) return;
+    if (
+      !IS_MAGIC_LINK_ENABLED ||
+      magicLinkSubmittingRef.current ||
+      googleSubmittingRef.current
+    ) {
+      return;
+    }
     setErrorKind(null);
 
     const parsed = MagicLinkFormSchema.safeParse({ email: targetEmail });
@@ -261,7 +270,7 @@ export function LoginForm({
     void sendMagicLink(email);
   }
 
-  if (magicLinkSentTo) {
+  if (IS_MAGIC_LINK_ENABLED && magicLinkSentTo) {
     const resendDisabled =
       cooldownSec > 0 ||
       isEmailLoading ||
@@ -428,67 +437,77 @@ export function LoginForm({
           </span>
         </Button>
 
-        <div className="relative flex items-center py-1">
-          <Separator className="flex-1" />
-          <span className="px-3 text-xs font-medium text-muted-foreground">
-            {dict.auth.dividerOr}
-          </span>
-          <Separator className="flex-1" />
-        </div>
-
-        {/* Magic Link form */}
-        <form onSubmit={handleMagicLinkSubmit} className="space-y-3" noValidate>
-          <div className="space-y-1.5">
-            <Label htmlFor="login-email-input">{dict.auth.emailLabel}</Label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                id="login-email-input"
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                placeholder={dict.auth.emailPlaceholder}
-                className="pl-10"
-                value={email}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setEmail(next);
-                  setCooldownSec(readMagicLinkCooldownRemaining(next));
-                  if (errorKind === "invalid_email") {
-                    setErrorKind(null);
-                  }
-                }}
-                disabled={isEmailLoading || isGoogleLoading}
-              />
+        {IS_MAGIC_LINK_ENABLED && (
+          <>
+            <div className="relative flex items-center py-1">
+              <Separator className="flex-1" />
+              <span className="px-3 text-xs font-medium text-muted-foreground">
+                {dict.auth.dividerOr}
+              </span>
+              <Separator className="flex-1" />
             </div>
-          </div>
 
-          <Button
-            id="login-magic-link-button"
-            type="submit"
-            size="lg"
-            className="w-full"
-            disabled={
-              isEmailLoading ||
-              isGoogleLoading ||
-              cooldownSec > 0 ||
-              !isSupabaseConfigured
-            }
-          >
-            {cooldownSec > 0 ? (
-              <Clock className="h-4 w-4" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            <span>
-              {isEmailLoading
-                ? dict.auth.magicLinkLoading
-                : cooldownSec > 0
-                  ? `${dict.auth.magicLinkResendWaitPrefix} ${cooldownSec} ${dict.auth.magicLinkSecondsUnit}`
-                  : dict.auth.magicLinkCta}
-            </span>
-          </Button>
-        </form>
+            {/* Magic Link form */}
+            <form
+              onSubmit={handleMagicLinkSubmit}
+              className="space-y-3"
+              noValidate
+            >
+              <div className="space-y-1.5">
+                <Label htmlFor="login-email-input">
+                  {dict.auth.emailLabel}
+                </Label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="login-email-input"
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    placeholder={dict.auth.emailPlaceholder}
+                    className="pl-10"
+                    value={email}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setEmail(next);
+                      setCooldownSec(readMagicLinkCooldownRemaining(next));
+                      if (errorKind === "invalid_email") {
+                        setErrorKind(null);
+                      }
+                    }}
+                    disabled={isEmailLoading || isGoogleLoading}
+                  />
+                </div>
+              </div>
+
+              <Button
+                id="login-magic-link-button"
+                type="submit"
+                size="lg"
+                className="w-full"
+                disabled={
+                  isEmailLoading ||
+                  isGoogleLoading ||
+                  cooldownSec > 0 ||
+                  !isSupabaseConfigured
+                }
+              >
+                {cooldownSec > 0 ? (
+                  <Clock className="h-4 w-4" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                <span>
+                  {isEmailLoading
+                    ? dict.auth.magicLinkLoading
+                    : cooldownSec > 0
+                      ? `${dict.auth.magicLinkResendWaitPrefix} ${cooldownSec} ${dict.auth.magicLinkSecondsUnit}`
+                      : dict.auth.magicLinkCta}
+                </span>
+              </Button>
+            </form>
+          </>
+        )}
       </CardContent>
     </Card>
   );

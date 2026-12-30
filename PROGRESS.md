@@ -30,11 +30,12 @@
 | **#12-fix** | `c43872a` | Fix `generate_plan` failure: pin `@google/genai` client to `v1beta` (`-preview` models) + `ThinkingLevel.MINIMAL` for Flash-Lite/3-Flash/4-Helium & `LOW` for 3.6/3.8/4-Hydrogen | Done |
 | **#13** | `a695653` | Edge-Case Hardening — Realistic budget thresholds, household cap (`1..6`), exclusion sanitization & injection defense, Polish synonym deal filtering, quota fairness (`*_failed`), `meals` rollback, manual cart guards, UUID validation, double-click guards & automated edge-case suite | Done |
 | **#14** | `fb4c4e5` | Auth & Double-Click Hardening — Magic Link `useRef` locks, 60s per-email `sessionStorage` cooldown, emerald inbox confirmation w/ Google fallback, smart rate-limit & iOS PKCE mismatch diagnostics, authenticated `/auth/callback` & `/login` redirects, and `handleDeletePlan` / `handleAddManualDeal` ref locks | Done |
-| **#14-fix** | *(pending)* | Lower Magic Link resend cooldown from 60s to 30s (`MAGIC_LINK_COOLDOWN_SEC = 30`), confirm non-rate-limit errors never trigger cooldown, update test #10 | Done |
+| **#14-fix** | `c78b968` | Lower Magic Link resend cooldown from 60s to 30s (`MAGIC_LINK_COOLDOWN_SEC = 30`), confirm non-rate-limit errors never trigger cooldown, update test #10 | Done |
+| **#14-hide-ml** | *(pending)* | Temporarily hide Magic Link login behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` flag until custom domain + Resend SMTP is ready (Google OAuth only by default) | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#14-fix)
+## Summary of Latest Steps (#5–#14-hide-ml)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -195,10 +196,15 @@
   - Hardened `handleDeletePlan()` in `plan-viewer.tsx` (`actionInFlightRef`) and `handleAddManualDeal()` in `shopping-shell.tsx` (`addingDealIdsRef`).
   - Added auth helper test group #10 in `scripts/verify-edge-cases.ts` (10/10 PASS). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
-### Крок #14-fix — Lower Magic Link Cooldown to 30s & Resend SMTP Guidance
+### Крок #14-fix (`c78b968`) — Lower Magic Link Cooldown to 30s & Resend SMTP Guidance
 - Lowered `MAGIC_LINK_COOLDOWN_SEC` from `60` to `30` in `src/lib/auth/magic-link.ts` (used by `sessionStorage` expiry and error cooldown clamping).
 - Confirmed `writeMagicLinkCooldown()` in `src/components/auth/login-form.tsx` runs only on `signInWithOtp` success or `isRateLimitAuthError(error)` — never on invalid email, non-rate-limit errors, or network exceptions.
 - Updated test #10 in `scripts/verify-edge-cases.ts` (`10/10 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
+
+### Крок #14-hide-ml — Temporarily Hide Magic Link Behind Feature Flag
+- Gated Magic Link UI & `sendMagicLink()` in `src/components/auth/login-form.tsx` behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK === "true"` (disabled by default until custom domain + Resend SMTP is configured), leaving only **"Kontynuuj z Google" / "Увійти через Google"** visible on `/login`.
+- Updated `profile.guestDescription` in `src/lib/i18n/pl.ts` and `src/lib/i18n/ua.ts` to reference Google login only.
+- Documented `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` in `.env.example`. `/auth/callback` kept intact for Google OAuth PKCE and instant future re-enablement.
 
 ---
 

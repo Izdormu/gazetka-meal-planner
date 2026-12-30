@@ -334,7 +334,7 @@ export const plDictionary: Dictionary = {
     signedInAs: "Zalogowano jako",
     guestTitle: "Korzystasz jako gość",
     guestDescription:
-      "Zaloguj się przez Google lub Magic Link, aby zapisywać plany posiłków i koszyk w chmurze.",
+      "Zaloguj się przez Google, aby zapisywać plany posiłków i koszyk w chmurze.",
     signInCta: "Zaloguj się",
     signOutCta: "Wyloguj się",
     signingOut: "Wylogowywanie...",
