@@ -15,6 +15,7 @@ import {
 import {
   classifyCallbackError,
   isRateLimitAuthError,
+  MAGIC_LINK_COOLDOWN_SEC,
   normalizeAuthEmail,
   parseCooldownSecondsFromError,
 } from "../src/lib/auth/magic-link";
@@ -547,21 +548,29 @@ test("Auth helpers: email normalization, rate-limit detection, cooldown parse & 
     false
   );
 
+  assert.equal(MAGIC_LINK_COOLDOWN_SEC, 30);
+
+  assert.equal(
+    parseCooldownSecondsFromError({
+      message: "For security purposes, you can only request this after 18 seconds.",
+    }),
+    18
+  );
   assert.equal(
     parseCooldownSecondsFromError({
       message: "For security purposes, you can only request this after 42 seconds.",
     }),
-    42
+    30
   );
   assert.equal(
     parseCooldownSecondsFromError({
       message: "For security purposes, you can only request this after 120 seconds.",
     }),
-    60
+    30
   );
   assert.equal(
     parseCooldownSecondsFromError({ message: "Too many requests" }),
-    60
+    30
   );
 
   assert.equal(

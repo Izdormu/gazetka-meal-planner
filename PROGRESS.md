@@ -29,11 +29,12 @@
 | **#12** | `fd522d6` | Quick-add promo fruits & extra flyer deals on `/shopping` (`012_shopping_items_manual.sql`, protected manual items, CRUD APIs, PL/UA UI) | Done |
 | **#12-fix** | `c43872a` | Fix `generate_plan` failure: pin `@google/genai` client to `v1beta` (`-preview` models) + `ThinkingLevel.MINIMAL` for Flash-Lite/3-Flash/4-Helium & `LOW` for 3.6/3.8/4-Hydrogen | Done |
 | **#13** | `a695653` | Edge-Case Hardening — Realistic budget thresholds, household cap (`1..6`), exclusion sanitization & injection defense, Polish synonym deal filtering, quota fairness (`*_failed`), `meals` rollback, manual cart guards, UUID validation, double-click guards & automated edge-case suite | Done |
-| **#14** | *(pending)* | Auth & Double-Click Hardening — Magic Link `useRef` locks, 60s per-email `sessionStorage` cooldown, emerald inbox confirmation w/ Google fallback, smart rate-limit & iOS PKCE mismatch diagnostics, authenticated `/auth/callback` & `/login` redirects, and `handleDeletePlan` / `handleAddManualDeal` ref locks | Done |
+| **#14** | `fb4c4e5` | Auth & Double-Click Hardening — Magic Link `useRef` locks, 60s per-email `sessionStorage` cooldown, emerald inbox confirmation w/ Google fallback, smart rate-limit & iOS PKCE mismatch diagnostics, authenticated `/auth/callback` & `/login` redirects, and `handleDeletePlan` / `handleAddManualDeal` ref locks | Done |
+| **#14-fix** | *(pending)* | Lower Magic Link resend cooldown from 60s to 30s (`MAGIC_LINK_COOLDOWN_SEC = 30`), confirm non-rate-limit errors never trigger cooldown, update test #10 | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#14)
+## Summary of Latest Steps (#5–#14-fix)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -179,7 +180,7 @@
 - **Automated verification (`scripts/verify-edge-cases.ts`):**
   - Added 9-group `node:assert/strict` suite covering the real `Lidl + 7d + 12 os + high_protein + 1 PLN` crash-test, budget thresholds, extreme/invalid budgets, household/days bounds, prompt-injection & newline defense, synonym filtering, high-protein/conflict rules, and schema/UUID guards. All 9 checks + `verify-package-math.ts` + `tsc` + `lint` + `build` passed with 0 errors/warnings.
 
-### Крок #14 — Login / Magic Link Hardening, iOS PKCE Diagnostics, 60s Cooldown & Double-Click Locks
+### Крок #14 (`fb4c4e5`) — Login / Magic Link Hardening, iOS PKCE Diagnostics, 60s Cooldown & Double-Click Locks
 - **Auth helpers (`src/lib/auth/magic-link.ts`):**
   - Added `MAGIC_LINK_COOLDOWN_SEC = 60`, `normalizeAuthEmail()`, `isRateLimitAuthError()` (`429`, `over_email_send_rate_limit`, `security purposes`, etc.), `parseCooldownSecondsFromError()`, `classifyCallbackError()` (`browser_mismatch` for missing PKCE verifier vs `link_expired`), and per-email `sessionStorage` helpers (`readMagicLinkCooldownRemaining`, `writeMagicLinkCooldown`).
 - **Hardened `/auth/callback` & `/login` (`src/app/auth/callback/route.ts`, `src/app/login/page.tsx`):**
@@ -193,6 +194,11 @@
 - **Double-click audit fixes & tests:**
   - Hardened `handleDeletePlan()` in `plan-viewer.tsx` (`actionInFlightRef`) and `handleAddManualDeal()` in `shopping-shell.tsx` (`addingDealIdsRef`).
   - Added auth helper test group #10 in `scripts/verify-edge-cases.ts` (10/10 PASS). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
+
+### Крок #14-fix — Lower Magic Link Cooldown to 30s & Resend SMTP Guidance
+- Lowered `MAGIC_LINK_COOLDOWN_SEC` from `60` to `30` in `src/lib/auth/magic-link.ts` (used by `sessionStorage` expiry and error cooldown clamping).
+- Confirmed `writeMagicLinkCooldown()` in `src/components/auth/login-form.tsx` runs only on `signInWithOtp` success or `isRateLimitAuthError(error)` — never on invalid email, non-rate-limit errors, or network exceptions.
+- Updated test #10 in `scripts/verify-edge-cases.ts` (`10/10 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
 ---
 

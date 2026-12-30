@@ -1,4 +1,4 @@
-export const MAGIC_LINK_COOLDOWN_SEC = 60;
+export const MAGIC_LINK_COOLDOWN_SEC = 30;
 
 const COOLDOWN_STORAGE_PREFIX = "gazetkaplan_magic_link_cooldown:";
 
@@ -16,7 +16,7 @@ export function normalizeAuthEmail(email: string): string {
 
 /**
  * Detects Supabase Auth SMTP / OTP rate-limit errors (HTTP 429 or built-in
- * 60-second email send cooldown messages).
+ * email send cooldown messages).
  */
 export function isRateLimitAuthError(
   error: AuthErrorLike | null | undefined
