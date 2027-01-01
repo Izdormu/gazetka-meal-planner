@@ -3,6 +3,7 @@ import {
   createGeminiClient,
   generateContentWithFallback,
 } from "@/lib/ai/gemini";
+import { sanitizeSwappedMealPayload } from "@/lib/ai/sanitize-meals";
 import { logAiUsage } from "@/lib/ai-usage";
 import { filterDealsForPlan } from "@/lib/flyers/deal-filters";
 import {
@@ -70,7 +71,7 @@ const SWAPPED_MEAL_JSON_SCHEMA = {
                 enum: ["salt", "pepper", "oil", "water", null],
               },
               name: { type: "string" },
-              amount_g: { type: "number" },
+              amount_g: { type: "number", minimum: 1 },
             },
             required: [
               "deal_id",
@@ -455,7 +456,7 @@ export async function POST(request: Request) {
     "STRICT RULES (MUST OBEY 100%):",
     ...sourceRules,
     "3. ZERO WASTE PRIORITY: Strongly prioritize reusing ingredients from OPENED_PACKAGES (especially ones with leftover_g > 0) so no new unnecessary packages are opened.",
-    `4. Set \`amount_g\` as TOTAL grams for all ${householdSize} person(s). Set \`macros\` per ONE serving.`,
+    `4. Set \`amount_g\` as TOTAL grams for all ${householdSize} person(s). Every ingredient MUST have amount_g >= 1 (never 0; omit unused ingredients, use 2–5g for salt/pepper/oil). Set \`macros\` per ONE serving.`,
     languageRule,
     `6. Set day_number=${targetMeal.day_number} and meal_type="${targetMeal.meal_type}".`,
     ...(normalizedMode === "airfryer_15m"
@@ -568,7 +569,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const validated = SwappedMealOutputSchema.safeParse(decoded);
+  const sanitizedDecoded = sanitizeSwappedMealPayload(decoded, {
+    mode: normalizedMode,
+  });
+  const validated = SwappedMealOutputSchema.safeParse(sanitizedDecoded);
   if (!validated.success) {
     await logAiUsage({
       userId: user.id,

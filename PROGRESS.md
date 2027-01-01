@@ -33,11 +33,12 @@
 | **#14-fix** | `c78b968` | Lower Magic Link resend cooldown from 60s to 30s (`MAGIC_LINK_COOLDOWN_SEC = 30`), confirm non-rate-limit errors never trigger cooldown, update test #10 | Done |
 | **#14-hide-ml** | `729400c` | Temporarily hide Magic Link login behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` flag until custom domain + Resend SMTP is ready (Google OAuth only by default) | Done |
 | **#15** | `654d29b` | Admin Flyers UX Fix — Allow editing flyer `store` (`biedronka` ↔ `lidl`) alongside dates (`PATCH /api/flyers/[id]`), auto-reset upload inputs after parse & preview table after publish, plus `isPublishingRef` double-click lock | Done |
-| **#16** | *(pending)* | Fix `generate-plan` Mix/5-day failure — Reorder `generate_plan` cascade (`gemini-3-flash-preview` first), add compact pipe-delimited `prompt-catalog.ts` (~7× smaller, deduplicated & store/category balanced), tighten step verbosity, raise primary timeout to `32s`, add `aiOverloaded` PL/UA message & test #11 | Done |
+| **#16** | `7252911` | Fix `generate-plan` Mix/5-day failure — Reorder `generate_plan` cascade (`gemini-3-flash-preview` first), add compact pipe-delimited `prompt-catalog.ts` (~7× smaller, deduplicated & store/category balanced), tighten step verbosity, raise primary timeout to `32s`, add `aiOverloaded` PL/UA message & test #11 | Done |
+| **#17** | *(pending)* | 410-Test Live Stress Test & Fixes — Added `sanitize-meals.ts` (fixes `amount_g <= 0` 8.3% Zod failure rate + `airfryer_15m` clamp), schema `minimum: 1`, promoted `gemini-3.5-flash-lite` (500 RPD, 11–16s on 7d) primary w/ `gemini-3-flash-preview` fallback (`24s/28s/14s`), test #12 & 4/4 live re-test PASS | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#16)
+## Summary of Latest Steps (#5–#17)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -217,7 +218,7 @@
   - Added `clearUploadInputs()` clearing PDF file, PDF URL, images, and DOM file input `.value` refs; invoked automatically on successful parse inside `runParseWithAutoFallback()` (preserved on retries/errors).
   - Added synchronous `isPublishingRef` double-click guard to `handlePublish()` and automatically cleared `rows`, `parsedWithModel`, and upload inputs immediately after successful publish.
 
-### Крок #16 — Fix `generate-plan` Mix/5-Day Failure (Cascade Reorder, Compact Prompt Catalog & Timeouts)
+### Крок #16 (`7252911`) — Fix `generate-plan` Mix/5-Day Failure (Cascade Reorder, Compact Prompt Catalog & Timeouts)
 - **Root cause (Vercel prod logs `dpl_4EMZ8x9RcUGN2a3HLcuio8JFFFc4`, `14:47 UTC` + live SDK probe):**
   - `Mix (Biedronka + Lidl)` had **191 active deals** across 5 flyers (`53,945` chars / ~18k input tokens as verbose JSON).
   - `gemini-3.6-flash` (#1) hung `>15s` even on a trivial 16-token prompt, burning its 20s timeout before aborting.
@@ -227,6 +228,20 @@
 - Created `src/lib/flyers/prompt-catalog.ts`: deduplicates deals by `(store, normalized name)` (preferring `pinnedDealIds`, then cheapest price), selects a mode-aware store/category-balanced subset (`MAX_GENERATE_PLAN_PROMPT_DEALS = 75`, `MAX_SWAP_MEAL_PROMPT_DEALS = 85`), and outputs a compact pipe-delimited table (~7× smaller than JSON: `7,437` vs `51,959` chars).
 - Updated `POST /api/generate-plan` and `POST /api/swap-meal` to use `prompt-catalog.ts` (keeping full `availableDeals` for grounding validation and `pinnedDealIds` for Zero Waste reuse), tightened `recipe_steps` verbosity (`2–3` short steps, max 12 words), tuned `generate-plan` timeouts (`32s / 18s / 14s`, `totalBudgetMs: 53s`), and added dedicated localized `generator.errors.aiOverloaded` PL/UA message for `503`/`429`.
 - Added test #11 in `scripts/verify-edge-cases.ts` (`11/11 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
+
+### Крок #17 — 410-Test Live Stress Suite & Targeted Fixes
+- **Read-only stress test across 5 live flyers (191 deals, 2027-01-01):**
+  - Deterministic matrix: **324/324 PASS** (0 flagged across all stores × 6 modes × staples × 9 exclusion sets).
+  - `generate_plan` on `gemini-3-flash-preview`: 5/8 PASS (10.98–30.74s), **3/8 TIMEOUT at 40s** on 5–7 day plans.
+  - `generate_plan` on `gemini-3.5-flash-lite`: 43/48 PASS (1–2d: 2.7–5.5s, 3–4d: 5.3–10.5s, 5–6d: 9.1–12.1s, 7d: 11.6–16.9s), **4/48 `zod_error` (8.3%)** — all identical `ingredients_used[i].amount_g <= 0`, 1/48 transient `503`, 0 grounding errors, 0 airfryer >15m, 0 UA non-Cyrillic; 2 budget-overrun warnings on exact-minimum `high_protein` budgets (+20% to +36% from whole-package rounding).
+  - Extra seed runs: 4/6 OK (5.9–7.3s), 2/6 transient `503`.
+  - `swap_meal` on `gemini-3.1-flash-lite`: **17/17** non-RPM-limited PASS (**100% Zero Waste reuse**, 0 Zod/grounding/slot/title/airfryer/UA issues, p50 `1637ms`, p95/max `1826ms`); 7/24 hit Free-Tier RPM (`429`).
+- **Fixes applied:**
+  - Created `src/lib/ai/sanitize-meals.ts` (`sanitizeGeneratedPlanPayload`, `sanitizeSwappedMealPayload`): clamps `pantry_staple` `amount_g <= 0` → `5g`, drops unused zero-amount `deal_id`/`staple_id` entries when another positive-amount non-pantry ingredient exists (preserves invalid state if it's the sole ingredient), clamps `airfryer_15m` `prep_time_min > 15` → `15`, and clamps tiny negative rounding noise (`-0.5..0`) in macros.
+  - Added `minimum: 1` to `amount_g` in `GENERATED_PLAN_JSON_SCHEMA` & `SWAPPED_MEAL_JSON_SCHEMA` + reinforced rule #4 in both prompts.
+  - Promoted **`gemini-3.5-flash-lite`** (500 RPD, 11–16s on 7d) to #1 in `TASK_MODEL_CASCADES.generate_plan` & `DEFAULT_GEMINI_MODEL`, keeping `gemini-3-flash-preview` as #2 (`24s / 28s / 14s`, `totalBudgetMs: 53s`).
+  - Added test #12 in `scripts/verify-edge-cases.ts` (`12/12 PASS`), updated test #11 primary assertion.
+  - Live re-tested all 4 previously failing cases (`lite-03`, `lite-27`, `lite-35`, `lite-37`): **4/4 PASS** (`6.58s–13.18s`, 0 raw zero-amount ingredients). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
 ---
 

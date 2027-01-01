@@ -32,7 +32,7 @@ export {
 };
 export type { AiTask };
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3-flash-preview";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 /**
  * Instantiates the GoogleGenAI client pinned to API version `v1beta` so both

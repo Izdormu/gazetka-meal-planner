@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { TASK_MODEL_CASCADES } from "../src/lib/ai/models";
 import {
+  sanitizeGeneratedPlanPayload,
+  sanitizeSwappedMealPayload,
+} from "../src/lib/ai/sanitize-meals";
+import {
   filterDealsForPlan,
   hasHighProteinOption,
 } from "../src/lib/flyers/deal-filters";
@@ -22,8 +26,10 @@ import {
   parseCooldownSecondsFromError,
 } from "../src/lib/auth/magic-link";
 import {
+  GeneratedPlanOutputSchema,
   GeneratePlanRequestSchema,
   IngredientUsedSchema,
+  SwappedMealOutputSchema,
   UserProfileFormSchema,
 } from "../src/lib/schemas";
 
@@ -697,14 +703,132 @@ test("Prompt catalog deduplicates, balances Mix stores, preserves pinned IDs & c
   assert.equal(formattedCatalog.includes("Jogurt naturalny gęsty"), true);
   assert.equal(formattedCatalog.split("\n").length, 4);
 
-  // Verify task cascades remain strictly disjoint and generate_plan starts with gemini-3-flash-preview.
-  assert.equal(TASK_MODEL_CASCADES.generate_plan[0], "gemini-3-flash-preview");
+  // Verify task cascades remain strictly disjoint and generate_plan starts with gemini-3.5-flash-lite.
+  assert.equal(TASK_MODEL_CASCADES.generate_plan[0], "gemini-3.5-flash-lite");
   const seenModels = new Set<string>();
   for (const models of Object.values(TASK_MODEL_CASCADES)) {
     for (const model of models) {
       assert.equal(seenModels.has(model), false, `Duplicate model ${model}`);
       seenModels.add(model);
     }
+  }
+});
+
+// 12. AI meal payload sanitizer (zero-amount ingredients & airfryer prep_time clamp)
+test("sanitizeGeneratedPlanPayload & sanitizeSwappedMealPayload handle zero-amount ingredients safely", () => {
+  const validDealId = "123e4567-e89b-12d3-a456-426614174000";
+  const unusedDealId = "223e4567-e89b-12d3-a456-426614174000";
+
+  const planPayload = sanitizeGeneratedPlanPayload(
+    {
+      meals: [
+        {
+          day_number: 1,
+          meal_type: "lunch",
+          title: "Kurczak z AirFryer",
+          prep_time_min: 22,
+          recipe_steps: [{ step_number: 1, instruction: "Upiecz w 190°C." }],
+          ingredients_used: [
+            {
+              deal_id: unusedDealId,
+              staple_id: null,
+              pantry_staple: null,
+              name: "Nieużyty produkt",
+              amount_g: 0,
+            },
+            {
+              deal_id: validDealId,
+              staple_id: null,
+              pantry_staple: null,
+              name: "Pierś z kurczaka",
+              amount_g: 300,
+            },
+            {
+              deal_id: null,
+              staple_id: null,
+              pantry_staple: "salt",
+              name: "Sól",
+              amount_g: 0,
+            },
+          ],
+          macros: { kcal: 420, protein_g: 42, carbs_g: 0, fat_g: -0.1 },
+        },
+      ],
+    },
+    { mode: "airfryer_15m" }
+  );
+
+  const parsedPlan = GeneratedPlanOutputSchema.safeParse(planPayload);
+  assert.equal(parsedPlan.success, true);
+  if (parsedPlan.success) {
+    const meal = parsedPlan.data.meals[0];
+    assert.equal(meal.prep_time_min, 15);
+    assert.equal(meal.macros.fat_g, 0);
+    assert.equal(meal.ingredients_used.length, 2);
+    assert.equal(meal.ingredients_used[0].deal_id, validDealId);
+    assert.equal(meal.ingredients_used[1].pantry_staple, "salt");
+    assert.equal(meal.ingredients_used[1].amount_g, 5);
+  }
+
+  // Must preserve invalid state when the ONLY non-pantry ingredient has amount_g <= 0.
+  const onlyBadIngredient = sanitizeGeneratedPlanPayload({
+    meals: [
+      {
+        day_number: 1,
+        meal_type: "breakfast",
+        title: "Błędne danie",
+        prep_time_min: 10,
+        recipe_steps: [{ step_number: 1, instruction: "Wymieszaj." }],
+        ingredients_used: [
+          {
+            deal_id: validDealId,
+            staple_id: null,
+            pantry_staple: null,
+            name: "Jogurt",
+            amount_g: 0,
+          },
+        ],
+        macros: { kcal: 200, protein_g: 10, carbs_g: 15, fat_g: 8 },
+      },
+    ],
+  });
+  assert.equal(GeneratedPlanOutputSchema.safeParse(onlyBadIngredient).success, false);
+
+  // Swap payload preserves prep_time_min > 15 outside airfryer_15m and cleans salt=0.
+  const swapPayload = sanitizeSwappedMealPayload(
+    {
+      meal: {
+        day_number: 2,
+        meal_type: "dinner",
+        title: "Kolacja",
+        prep_time_min: 25,
+        recipe_steps: [{ step_number: 1, instruction: "Podgrzej." }],
+        ingredients_used: [
+          {
+            deal_id: validDealId,
+            staple_id: null,
+            pantry_staple: null,
+            name: "Kurczak",
+            amount_g: 250,
+          },
+          {
+            deal_id: null,
+            staple_id: null,
+            pantry_staple: "pepper",
+            name: "Pieprz",
+            amount_g: 0,
+          },
+        ],
+        macros: { kcal: 380, protein_g: 35, carbs_g: 5, fat_g: 12 },
+      },
+    },
+    { mode: "budget" }
+  );
+  const parsedSwap = SwappedMealOutputSchema.safeParse(swapPayload);
+  assert.equal(parsedSwap.success, true);
+  if (parsedSwap.success) {
+    assert.equal(parsedSwap.data.meal.prep_time_min, 25);
+    assert.equal(parsedSwap.data.meal.ingredients_used[1].amount_g, 5);
   }
 });
 

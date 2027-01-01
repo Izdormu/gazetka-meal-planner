@@ -3,6 +3,7 @@ import {
   createGeminiClient,
   generateContentWithFallback,
 } from "@/lib/ai/gemini";
+import { sanitizeGeneratedPlanPayload } from "@/lib/ai/sanitize-meals";
 import { logAiUsage } from "@/lib/ai-usage";
 import {
   filterDealsForPlan,
@@ -72,7 +73,7 @@ const GENERATED_PLAN_JSON_SCHEMA = {
                   enum: ["salt", "pepper", "oil", "water", null],
                 },
                 name: { type: "string" },
-                amount_g: { type: "number" },
+                amount_g: { type: "number", minimum: 1 },
               },
               required: [
                 "deal_id",
@@ -392,7 +393,7 @@ export async function POST(request: Request) {
     "STRICT RULES (MUST OBEY 100%):",
     ...sourceRules,
     zeroWasteRule,
-    `4. QUANTITIES & MACROS: Set \`amount_g\` as the TOTAL grams needed for all ${household_size} person(s) for that meal. Set \`macros\` (\`kcal\`, \`protein_g\`, \`carbs_g\`, \`fat_g\`) per ONE serving.`,
+    `4. QUANTITIES & MACROS: Set \`amount_g\` as the TOTAL grams needed for all ${household_size} person(s) for that meal. Every ingredient MUST have amount_g >= 1 (never 0; omit unused ingredients, use 2–5g for salt/pepper/oil). Set \`macros\` (\`kcal\`, \`protein_g\`, \`carbs_g\`, \`fat_g\`) per ONE serving.`,
     `5. Return exactly ${days_count * 3} meals covering day_number 1..${days_count} with meal_type breakfast, lunch, and dinner on each day.`,
     languageRule,
     "7. For `airfryer_15m` mode, every meal must have `prep_time_min` <= 15.",
@@ -429,8 +430,8 @@ export async function POST(request: Request) {
           thinkingBudget: 0,
         },
       },
-      primaryTimeoutMs: 32_000,
-      fallbackTimeoutMs: 18_000,
+      primaryTimeoutMs: 24_000,
+      fallbackTimeoutMs: 28_000,
       lastFallbackTimeoutMs: 14_000,
       totalBudgetMs: 53_000,
     });
@@ -502,7 +503,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const validatedOutput = GeneratedPlanOutputSchema.safeParse(decoded);
+  const sanitizedDecoded = sanitizeGeneratedPlanPayload(decoded, { mode });
+  const validatedOutput = GeneratedPlanOutputSchema.safeParse(sanitizedDecoded);
   if (!validatedOutput.success) {
     await logAiUsage({
       userId: user.id,
