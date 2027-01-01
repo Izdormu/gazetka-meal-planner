@@ -412,6 +412,7 @@ export async function POST(request: Request) {
     }),
   ];
 
+  // Invariant: filterDealsForPlan() must always run before prompt-catalog deduplication/capping.
   const { header: dealsHeader, formattedCatalog: formattedDealsCatalog } =
     selectAndFormatDealsForPrompt({
       deals: activeDeals,

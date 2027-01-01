@@ -121,6 +121,9 @@ export const plDictionary: Dictionary = {
     budgetTightWarning:
       "Budżet jest napięty — dania będą prostsze i częściej się powtórzą. Rozważ włączenie podstawowych produktów.",
     budgetComfortableHint: "Realistyczny budżet na ten plan.",
+    budgetWholePackageNote:
+      "Końcowy paragon może nieco przekroczyć budżet przez zaokrąglanie do pełnych opakowań (szczególnie w trybie Wysokie Białko).",
+    retryGenerateCta: "Spróbuj ponownie",
     budgetTooLowErrorPrefix: "Minimalny realistyczny budżet dla tego planu to",
     budgetTooHighErrorPrefix: "Maksymalny obsługiwany budżet dla tego planu to",
     exclusionsLabel: "Wykluczone składniki / alergeny",
@@ -222,6 +225,9 @@ export const plDictionary: Dictionary = {
     deletePlanConfirmCta: "Potwierdź usunięcie",
     deletePlanCancelCta: "Anuluj",
     deletePlanFailed: "Nie udało się usunąć planu. Spróbuj ponownie.",
+    budgetOverrunNotePrefix: "Szacowany paragon przekracza cel budżetu (",
+    budgetOverrunNoteSuffix:
+      ") przez zaokrąglanie do pełnych opakowań. Ceny z gazetki mają charakter orientacyjny.",
     disclaimer:
       "Ceny, gramatury opakowań, oszczędności i makroskładniki są wartościami szacunkowymi wyliczonymi z aktualnych gazetek promocyjnych.",
     macroLabels: {
@@ -374,6 +380,10 @@ export const plDictionary: Dictionary = {
     adminSectionDescription:
       "Dodawaj nowe gazetki Biedronki i Lidla oraz zarządzaj aktywnymi i wygasłymi promocjami.",
     adminFlyersCta: "Gazetki (Admin)",
+    feedbackTitle: "Beta — opinie i błędy",
+    feedbackDescription:
+      "Zauważyłeś błąd lub masz pomysł na ulepszenie GazetkaPlan? Napisz do nas.",
+    feedbackCta: "Zgłoś błąd / Opinia",
   },
   auth: {
     backToApp: "Wróć do aplikacji",

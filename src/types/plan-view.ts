@@ -24,4 +24,5 @@ export type SavedPlanBundle = {
   meals: MealRow[];
   shoppingItems: ShoppingItemRow[];
   lowDealsWarning?: boolean;
+  targetBudgetPln?: number | null;
 };

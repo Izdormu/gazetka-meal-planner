@@ -65,6 +65,8 @@ export interface Dictionary {
     budgetOptionalHint: string;
     budgetTightWarning: string;
     budgetComfortableHint: string;
+    budgetWholePackageNote: string;
+    retryGenerateCta: string;
     budgetTooLowErrorPrefix: string;
     budgetTooHighErrorPrefix: string;
     exclusionsLabel: string;
@@ -143,6 +145,8 @@ export interface Dictionary {
     deletePlanConfirmCta: string;
     deletePlanCancelCta: string;
     deletePlanFailed: string;
+    budgetOverrunNotePrefix: string;
+    budgetOverrunNoteSuffix: string;
     disclaimer: string;
     macroLabels: {
       kcal: string;
@@ -270,6 +274,9 @@ export interface Dictionary {
     adminSectionTitle: string;
     adminSectionDescription: string;
     adminFlyersCta: string;
+    feedbackTitle: string;
+    feedbackDescription: string;
+    feedbackCta: string;
   };
   auth: {
     backToApp: string;

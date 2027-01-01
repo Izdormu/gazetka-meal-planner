@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -31,6 +31,7 @@ import { useLocale } from "@/components/i18n/locale-provider";
 import { QuotaBadge } from "@/components/quota/quota-badge";
 import { formatDaysCount } from "@/lib/i18n";
 import { normalizePlanMode } from "@/lib/modes";
+import { readPlanTargetBudget } from "@/lib/selected-plan";
 import { getStoreStapleById } from "@/lib/store-staples";
 import { cn } from "@/lib/utils";
 import type {
@@ -58,6 +59,7 @@ interface PlanViewerProps {
   selectedPlanId: string;
   dealsById: Record<string, DealSummary>;
   quota: UserAiQuota | null;
+  profileWeeklyBudgetPln?: number | null;
   onQuotaChange?: (quota: UserAiQuota) => void;
   onSelectPlan: (planId: string) => void;
   onPlanUpdated: (
@@ -74,6 +76,7 @@ export function PlanViewer({
   selectedPlanId,
   dealsById,
   quota,
+  profileWeeklyBudgetPln = null,
   onQuotaChange,
   onSelectPlan,
   onPlanUpdated,
@@ -92,11 +95,25 @@ export function PlanViewer({
   const [copyingMealId, setCopyingMealId] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<boolean>(false);
   const [isDeletingPlan, setIsDeletingPlan] = useState<boolean>(false);
+  const [storedTargetBudget, setStoredTargetBudget] = useState<{
+    planId: string;
+    value: number | null;
+  } | null>(null);
   const actionInFlightRef = useRef<boolean>(false);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
     message: string;
   } | null>(null);
+
+  const activePlanId = activeBundle?.plan.id ?? "";
+  useEffect(() => {
+    if (!activePlanId) return;
+    const saved = readPlanTargetBudget(activePlanId);
+    const frameId = window.requestAnimationFrame(() => {
+      setStoredTargetBudget({ planId: activePlanId, value: saved });
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [activePlanId]);
 
   if (!activeBundle) {
     return null;
@@ -483,6 +500,46 @@ export function PlanViewer({
           </CardContent>
         </Card>
       </div>
+
+      {/* Subtle whole-package budget overrun info note */}
+      {(() => {
+        const localSavedBudget =
+          storedTargetBudget && storedTargetBudget.planId === plan.id
+            ? storedTargetBudget.value
+            : null;
+        const resolvedTargetBudget =
+          (typeof activeBundle.targetBudgetPln === "number" &&
+          activeBundle.targetBudgetPln > 0
+            ? activeBundle.targetBudgetPln
+            : null) ??
+          localSavedBudget ??
+          (plan.days_count >= 5 &&
+          typeof profileWeeklyBudgetPln === "number" &&
+          profileWeeklyBudgetPln > 0
+            ? profileWeeklyBudgetPln
+            : null);
+
+        if (
+          !resolvedTargetBudget ||
+          plan.total_estimated_pln <= resolvedTargetBudget * 1.05
+        ) {
+          return null;
+        }
+
+        return (
+          <div
+            role="note"
+            className="flex items-start gap-2.5 rounded-2xl border border-border bg-secondary/55 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground"
+          >
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span>
+              {dict.planView.budgetOverrunNotePrefix}
+              {formatPln(resolvedTargetBudget)} {dict.shopping.currency}
+              {dict.planView.budgetOverrunNoteSuffix}
+            </span>
+          </div>
+        );
+      })()}
 
       {/* Low-deals soft warning banner */}
       {activeBundle.lowDealsWarning && (

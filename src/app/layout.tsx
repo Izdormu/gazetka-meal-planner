@@ -20,14 +20,61 @@ const jetbrainsMono = JetBrains_Mono({
 
 const dict = getDictionary("pl");
 
+const DEFAULT_SITE_URL = "https://gazetka-meal-planner.vercel.app";
+
+function resolveSiteUrl(): URL {
+  const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed;
+      }
+    } catch {
+      // Fall back to default production URL if env var is malformed.
+    }
+  }
+  return new URL(DEFAULT_SITE_URL);
+}
+
+const siteUrl = resolveSiteUrl();
+const shareTitle = `${dict.app.name} — ${dict.app.tagline}`;
+
 export const metadata: Metadata = {
+  metadataBase: siteUrl,
   title: {
-    default: `${dict.app.name} — ${dict.app.tagline}`,
+    default: shareTitle,
     template: `%s | ${dict.app.name}`,
   },
   description: dict.app.description,
   applicationName: dict.app.name,
   manifest: "/manifest.json",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: "/",
+    siteName: dict.app.name,
+    title: shareTitle,
+    description: dict.app.description,
+    locale: "pl_PL",
+    alternateLocale: ["uk_UA"],
+    images: [
+      {
+        url: "/icons/icon-512.png",
+        width: 512,
+        height: 512,
+        alt: dict.app.name,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary",
+    title: shareTitle,
+    description: dict.app.description,
+    images: ["/icons/icon-512.png"],
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

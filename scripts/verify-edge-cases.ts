@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { ThinkingLevel } from "@google/genai";
+import { normalizeAttemptForModel } from "../src/lib/ai/gemini";
 import { TASK_MODEL_CASCADES } from "../src/lib/ai/models";
 import {
   sanitizeGeneratedPlanPayload,
@@ -830,6 +832,110 @@ test("sanitizeGeneratedPlanPayload & sanitizeSwappedMealPayload handle zero-amou
     assert.equal(parsedSwap.data.meal.prep_time_min, 25);
     assert.equal(parsedSwap.data.meal.ingredients_used[1].amount_g, 5);
   }
+});
+
+// 13. Action #18: filter-before-cap invariant + Gemma/Gemini adapter normalization
+test("filterDealsForPlan before prompt cap leaves zero forbidden leaks & normalizeAttemptForModel handles Gemma/Gemini", () => {
+  const flyerStoreById = new Map<string, "biedronka" | "lidl">([
+    ["flyer-b", "biedronka"],
+  ]);
+
+  const forbiddenDeals = Array.from({ length: 40 }, (_, i) => ({
+    id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+    flyer_id: "flyer-b",
+    name: `Kurczak promo ${i + 1}`,
+    category: "Mięso",
+    package_weight_g: 500,
+    promo_price_pln: 9.99,
+    regular_price_pln: 15.99,
+    promo_condition: null,
+    macros_per_100g: { kcal: 120, protein: 22, fat: 3, carbs: 0 },
+  }));
+
+  const allowedDeals = Array.from({ length: 6 }, (_, i) => ({
+    id: `10000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+    flyer_id: "flyer-b",
+    name: `Brokuł świeży ${i + 1}`,
+    category: "Warzywa",
+    package_weight_g: 500,
+    promo_price_pln: 4.99,
+    regular_price_pln: 7.99,
+    promo_condition: null,
+    macros_per_100g: { kcal: 34, protein: 3, fat: 0.4, carbs: 7 },
+  }));
+
+  const combined = [...forbiddenDeals, ...allowedDeals];
+  const filtered = filterDealsForPlan(combined, "vege", []);
+  const { selectedDeals, formattedCatalog } = selectAndFormatDealsForPrompt({
+    deals: filtered,
+    flyerStoreById,
+    mode: "vege",
+    maxDeals: 6,
+  });
+
+  assert.equal(selectedDeals.length, 6);
+  assert.equal(
+    selectedDeals.every((d) => d.name.startsWith("Brokuł świeży")),
+    true
+  );
+  assert.equal(formattedCatalog.includes("Kurczak"), false);
+
+  // normalizeAttemptForModel: Gemma strips unsupported structured-output fields without mutating inputs.
+  const originalContents = [
+    { role: "user", parts: [{ text: "Replace one meal." }] },
+  ];
+  const originalConfig = {
+    thinkingConfig: { thinkingBudget: 0 },
+    responseMimeType: "application/json",
+    responseJsonSchema: { type: "object", properties: { meal: { type: "object" } } },
+    systemInstruction: "You are a strict meal planner.",
+    temperature: 0.3,
+  };
+
+  const gemmaAttempt = normalizeAttemptForModel(
+    "gemma-4-31b-it",
+    originalContents,
+    originalConfig
+  );
+  assert.equal("thinkingConfig" in gemmaAttempt.config, false);
+  assert.equal("responseMimeType" in gemmaAttempt.config, false);
+  assert.equal("responseJsonSchema" in gemmaAttempt.config, false);
+  assert.equal("responseSchema" in gemmaAttempt.config, false);
+  assert.equal("systemInstruction" in gemmaAttempt.config, false);
+  assert.equal(gemmaAttempt.config.temperature, 0.3);
+
+  const gemmaText = JSON.stringify(gemmaAttempt.contents);
+  assert.equal(gemmaText.includes("SYSTEM INSTRUCTIONS:"), true);
+  assert.equal(gemmaText.includes("OUTPUT FORMAT:"), true);
+  assert.equal(gemmaText.includes("JSON Schema:"), true);
+
+  // Ensure caller inputs were NOT mutated.
+  assert.equal(originalContents[0].parts.length, 1);
+  assert.equal(originalConfig.responseMimeType, "application/json");
+  assert.equal(originalConfig.systemInstruction, "You are a strict meal planner.");
+
+  // Gemini 3.5 Flash Lite -> ThinkingLevel.MINIMAL, keeps structured output.
+  const liteAttempt = normalizeAttemptForModel(
+    "gemini-3.5-flash-lite",
+    originalContents,
+    originalConfig
+  );
+  assert.deepEqual(liteAttempt.config.thinkingConfig, {
+    thinkingLevel: ThinkingLevel.MINIMAL,
+  });
+  assert.equal(liteAttempt.config.responseMimeType, "application/json");
+  assert.equal(liteAttempt.config.systemInstruction, "You are a strict meal planner.");
+
+  // Gemini 3.6 Flash -> ThinkingLevel.LOW, keeps structured output.
+  const flash36Attempt = normalizeAttemptForModel(
+    "gemini-3.6-flash",
+    originalContents,
+    originalConfig
+  );
+  assert.deepEqual(flash36Attempt.config.thinkingConfig, {
+    thinkingLevel: ThinkingLevel.LOW,
+  });
+  assert.equal(flash36Attempt.config.responseMimeType, "application/json");
 });
 
 console.log(`\nAll ${passed} edge-case checks passed.`);

@@ -34,11 +34,12 @@
 | **#14-hide-ml** | `729400c` | Temporarily hide Magic Link login behind `NEXT_PUBLIC_ENABLE_MAGIC_LINK=false` flag until custom domain + Resend SMTP is ready (Google OAuth only by default) | Done |
 | **#15** | `654d29b` | Admin Flyers UX Fix — Allow editing flyer `store` (`biedronka` ↔ `lidl`) alongside dates (`PATCH /api/flyers/[id]`), auto-reset upload inputs after parse & preview table after publish, plus `isPublishingRef` double-click lock | Done |
 | **#16** | `7252911` | Fix `generate-plan` Mix/5-day failure — Reorder `generate_plan` cascade (`gemini-3-flash-preview` first), add compact pipe-delimited `prompt-catalog.ts` (~7× smaller, deduplicated & store/category balanced), tighten step verbosity, raise primary timeout to `32s`, add `aiOverloaded` PL/UA message & test #11 | Done |
-| **#17** | *(pending)* | 410-Test Live Stress Test & Fixes — Added `sanitize-meals.ts` (fixes `amount_g <= 0` 8.3% Zod failure rate + `airfryer_15m` clamp), schema `minimum: 1`, promoted `gemini-3.5-flash-lite` (500 RPD, 11–16s on 7d) primary w/ `gemini-3-flash-preview` fallback (`24s/28s/14s`), test #12 & 4/4 live re-test PASS | Done |
+| **#17** | `3d9a2f1` | 410-Test Live Stress Test & Fixes — Added `sanitize-meals.ts` (fixes `amount_g <= 0` 8.3% Zod failure rate + `airfryer_15m` clamp), schema `minimum: 1`, promoted `gemini-3.5-flash-lite` (500 RPD, 11–16s on 7d) primary w/ `gemini-3-flash-preview` fallback (`24s/28s/14s`), test #12 & 4/4 live re-test PASS | Done |
+| **#18** | *(pending)* | Beta Readiness Polish, Fallback Audit & Sharing UX — Whole-package budget transparency (`PlanGeneratorWizard` + `PlanViewer` via localStorage), `503` inline retry UX, `normalizeAttemptForModel()` Gemma adapter hardening, filter-before-cap invariant check, OG/Twitter metadata & `/profile` feedback link, test #13 | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#17)
+## Summary of Latest Steps (#5–#18)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -229,7 +230,7 @@
 - Updated `POST /api/generate-plan` and `POST /api/swap-meal` to use `prompt-catalog.ts` (keeping full `availableDeals` for grounding validation and `pinnedDealIds` for Zero Waste reuse), tightened `recipe_steps` verbosity (`2–3` short steps, max 12 words), tuned `generate-plan` timeouts (`32s / 18s / 14s`, `totalBudgetMs: 53s`), and added dedicated localized `generator.errors.aiOverloaded` PL/UA message for `503`/`429`.
 - Added test #11 in `scripts/verify-edge-cases.ts` (`11/11 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
-### Крок #17 — 410-Test Live Stress Suite & Targeted Fixes
+### Крок #17 (`3d9a2f1`) — 410-Test Live Stress Suite & Targeted Fixes
 - **Read-only stress test across 5 live flyers (191 deals, 2027-01-01):**
   - Deterministic matrix: **324/324 PASS** (0 flagged across all stores × 6 modes × staples × 9 exclusion sets).
   - `generate_plan` on `gemini-3-flash-preview`: 5/8 PASS (10.98–30.74s), **3/8 TIMEOUT at 40s** on 5–7 day plans.
@@ -242,6 +243,23 @@
   - Promoted **`gemini-3.5-flash-lite`** (500 RPD, 11–16s on 7d) to #1 in `TASK_MODEL_CASCADES.generate_plan` & `DEFAULT_GEMINI_MODEL`, keeping `gemini-3-flash-preview` as #2 (`24s / 28s / 14s`, `totalBudgetMs: 53s`).
   - Added test #12 in `scripts/verify-edge-cases.ts` (`12/12 PASS`), updated test #11 primary assertion.
   - Live re-tested all 4 previously failing cases (`lite-03`, `lite-27`, `lite-35`, `lite-37`): **4/4 PASS** (`6.58s–13.18s`, 0 raw zero-amount ingredients). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
+
+### Крок #18 — Beta Readiness Polish, Fallback Audit & Sharing UX
+- **Whole-package budget transparency (no DB migration):**
+  - Added `budgetWholePackageNote` (PL/UA) in `PlanGeneratorWizard` Step 2 (`tight` warning + muted caption under `comfortable`) and Step 4 (below summary card when budget is set).
+  - Stored optional `targetBudgetPln` per `planId` in `localStorage` (`gazetkaplan_plan_budgets`, bounded to 30 entries) via `src/lib/selected-plan.ts`, wired through `PlanShell` (`handlePlanGenerated` / `handlePlanDeleted`), and passed `profileWeeklyBudgetPln` fallback for `>= 5`-day plans into `PlanViewer`.
+  - Rendered a subtle non-alarmist info note in `PlanViewer` when `total_estimated_pln > resolvedTargetBudget * 1.05`.
+- **Prompt catalog filter-order guard & `503` retry UX:**
+  - Confirmed `filterDealsForPlan()` runs strictly before `selectAndFormatDealsForPrompt()` in both `POST /api/generate-plan` and `POST /api/swap-meal` and added explicit invariant comments.
+  - Added `isRetryableError` state + inline **`Spróbuj ponownie` / `Спробувати ще раз`** button (`wizard-retry-generate-button`, preserving all wizard selections and protected by `isSubmittingRef`) for HTTP `502`/`503`/`504`/`408`, non-JSON `>= 500`, and network errors.
+- **Live fallback audit (`gemma-4-31b-it` & `gemini-3.6-flash`):**
+  - `gemma-4-31b-it` timed out at `25,014ms` / `25,023ms` with `responseJsonSchema` + `systemInstruction`, and returned HTTP `503 UNAVAILABLE` (`143ms`) in plain prompt mode.
+  - `gemini-3.6-flash` passed cleanly with `ThinkingLevel.LOW` + `responseJsonSchema` (`15,827ms`, valid Zod, `"Pierś z kurczaka z brokułami"`).
+  - Exported pure `normalizeAttemptForModel(model, contents, config)` in `src/lib/ai/gemini.ts` and wired it into both `generateContentSingleModel()` and `generateContentWithFallback()`: strips `thinkingConfig`, `responseMimeType`, `responseJsonSchema`, `responseSchema`, and `systemInstruction` for Gemma models and appends plain-text system/JSON-schema instructions without mutating caller inputs (disjoint cascades preserved).
+- **Beta sharing polish:**
+  - Added `metadataBase` (`NEXT_PUBLIC_SITE_URL` fallback `https://gazetka-meal-planner.vercel.app`), `alternates.canonical`, `openGraph` (`pl_PL`, `uk_UA`), and `twitter` card tags in `src/app/layout.tsx`.
+  - Added compact **`Zgłoś błąd / Opinia` / `Повідомити про баг / Відгук`** card in `/profile` footer using validated `NEXT_PUBLIC_FEEDBACK_URL` (fallback `https://github.com/Izdormu/gazetka-meal-planner/issues/new`) and documented both optional env vars in `.env.example`.
+- **Verification:** Added test #13 in `scripts/verify-edge-cases.ts` (`13/13 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings, 25 routes).
 
 ---
 

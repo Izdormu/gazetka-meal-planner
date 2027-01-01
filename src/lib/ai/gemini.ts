@@ -317,24 +317,155 @@ const LOW_THINKING_MODELS = new Set([
   "gemini-3.6-flash",
 ]);
 
+function extractTextFromContentUnion(value: unknown): string {
+  if (typeof value === "string") {
+    return value.trim();
+  }
+  if (!value || typeof value !== "object") {
+    return "";
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => extractTextFromContentUnion(item))
+      .filter((chunk) => chunk.length > 0)
+      .join("\n");
+  }
+  const record = value as { text?: unknown; parts?: unknown };
+  if (typeof record.text === "string") {
+    return record.text.trim();
+  }
+  if (Array.isArray(record.parts)) {
+    return extractTextFromContentUnion(record.parts);
+  }
+  return "";
+}
+
+function appendInstructionToContents(
+  contents: GenerateContentParameters["contents"],
+  instruction: string
+): GenerateContentParameters["contents"] {
+  if (!instruction.trim()) {
+    return contents;
+  }
+
+  if (typeof contents === "string") {
+    return `${contents}\n\n${instruction}`;
+  }
+
+  if (Array.isArray(contents)) {
+    const cloned = contents.map((item) => {
+      if (item && typeof item === "object" && "parts" in item && Array.isArray(item.parts)) {
+        return {
+          ...item,
+          parts: item.parts.map((part) =>
+            part && typeof part === "object" ? { ...part } : part
+          ),
+        };
+      }
+      if (item && typeof item === "object") {
+        return { ...item };
+      }
+      return item;
+    });
+
+    for (let i = cloned.length - 1; i >= 0; i -= 1) {
+      const entry = cloned[i];
+      if (
+        entry &&
+        typeof entry === "object" &&
+        "parts" in entry &&
+        Array.isArray(entry.parts)
+      ) {
+        const role = "role" in entry ? entry.role : undefined;
+        if (!role || role === "user") {
+          entry.parts.push({ text: `\n\n${instruction}` });
+          return cloned as GenerateContentParameters["contents"];
+        }
+      }
+    }
+
+    cloned.push({ role: "user", parts: [{ text: instruction }] });
+    return cloned as GenerateContentParameters["contents"];
+  }
+
+  if (contents && typeof contents === "object") {
+    if ("parts" in contents && Array.isArray(contents.parts)) {
+      return {
+        ...contents,
+        parts: [
+          ...contents.parts.map((part) =>
+            part && typeof part === "object" ? { ...part } : part
+          ),
+          { text: `\n\n${instruction}` },
+        ],
+      };
+    }
+    if ("text" in contents && typeof contents.text === "string") {
+      return {
+        ...contents,
+        text: `${contents.text}\n\n${instruction}`,
+      };
+    }
+  }
+
+  return contents;
+}
+
 /**
- * Normalizes thinkingConfig per model family:
- * - Gemma models reject thinkingConfig entirely, so strip it.
+ * Normalizes contents and config per model family without mutating caller inputs:
+ * - Gemma models reject thinkingConfig and hang on responseJsonSchema /
+ *   responseMimeType / systemInstruction (live probe 2027-01-01), so those fields
+ *   are stripped and equivalent plain-text JSON instructions are appended to contents.
  * - Flash-lite, gemini-3-flash-preview, and gemini-4-helium require or respond
  *   fastest to ThinkingLevel.MINIMAL (gemini-3.5-flash-lite rejects thinkingBudget: 0 with 400).
  * - gemini-4-hydrogen, gemini-3.8-flash, and gemini-3.6-flash use ThinkingLevel.LOW.
  * - Other Gemini models keep thinkingBudget: 0 as configured.
  */
-function applyModelThinkingConfig(
+export function normalizeAttemptForModel(
   model: string,
+  contents: GenerateContentParameters["contents"],
   config?: GenerateContentConfig
-): GenerateContentConfig {
+): {
+  contents: GenerateContentParameters["contents"];
+  config: GenerateContentConfig;
+} {
   const attemptConfig: GenerateContentConfig = { ...config };
   const normalizedModel = model.trim().toLowerCase();
 
   if (isGemmaModel(normalizedModel)) {
+    const extraBlocks: string[] = [];
+
+    const sysText = extractTextFromContentUnion(attemptConfig.systemInstruction);
+    if (sysText) {
+      extraBlocks.push(`SYSTEM INSTRUCTIONS:\n${sysText}`);
+    }
+
+    const schemaObject =
+      attemptConfig.responseJsonSchema ?? attemptConfig.responseSchema;
+    const wantsJson =
+      attemptConfig.responseMimeType === "application/json" ||
+      schemaObject !== undefined;
+
+    if (wantsJson) {
+      const schemaSnippet =
+        schemaObject !== undefined
+          ? `\nJSON Schema:\n${JSON.stringify(schemaObject)}`
+          : "";
+      extraBlocks.push(
+        `OUTPUT FORMAT: Return ONLY a valid raw JSON object with no markdown code fences or commentary.${schemaSnippet}`
+      );
+    }
+
     delete attemptConfig.thinkingConfig;
-    return attemptConfig;
+    delete attemptConfig.responseMimeType;
+    delete attemptConfig.responseJsonSchema;
+    delete attemptConfig.responseSchema;
+    delete attemptConfig.systemInstruction;
+
+    return {
+      contents: appendInstructionToContents(contents, extraBlocks.join("\n\n")),
+      config: attemptConfig,
+    };
   }
 
   if (attemptConfig.thinkingConfig?.thinkingBudget === 0) {
@@ -349,12 +480,12 @@ function applyModelThinkingConfig(
     }
   }
 
-  return attemptConfig;
+  return { contents, config: attemptConfig };
 }
 
 /**
  * Calls a single Gemini/Gemma model with an explicit AbortSignal timeout and
- * normalizes thinkingConfig per model family.
+ * normalizes contents/config per model family.
  */
 export async function generateContentSingleModel(
   ai: GoogleGenAI,
@@ -375,15 +506,20 @@ export async function generateContentSingleModel(
     );
   }, params.timeoutMs);
 
+  const normalized = normalizeAttemptForModel(
+    params.model,
+    params.contents,
+    params.config
+  );
   const attemptConfig: GenerateContentConfig = {
-    ...applyModelThinkingConfig(params.model, params.config),
+    ...normalized.config,
     abortSignal: controller.signal,
   };
 
   try {
     const response = await ai.models.generateContent({
       model: params.model,
-      contents: params.contents,
+      contents: normalized.contents,
       config: attemptConfig,
     });
     return { response, model: params.model };
@@ -465,15 +601,20 @@ export async function generateContentWithFallback(
       );
     }, timeoutMs);
 
+    const normalized = normalizeAttemptForModel(
+      model,
+      params.contents,
+      params.config
+    );
     const attemptConfig: GenerateContentConfig = {
-      ...applyModelThinkingConfig(model, params.config),
+      ...normalized.config,
       abortSignal: controller.signal,
     };
 
     try {
       const response = await ai.models.generateContent({
         model,
-        contents: params.contents,
+        contents: normalized.contents,
         config: attemptConfig,
       });
       return { response, model };

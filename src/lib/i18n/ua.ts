@@ -115,6 +115,9 @@ export const uaDictionary: Dictionary = {
     budgetTightWarning:
       "Бюджет стислий — страви будуть простішими й частіше повторюватимуться. Радимо увімкнути базові продукти.",
     budgetComfortableHint: "Реалістичний бюджет для цього плану.",
+    budgetWholePackageNote:
+      "Фінальний чек може трохи перевищити бюджет через округлення до цілих упаковок (особливо в режимі «Високий білок»).",
+    retryGenerateCta: "Спробувати ще раз",
     budgetTooLowErrorPrefix: "Мінімальний реалістичний бюджет для цього плану —",
     budgetTooHighErrorPrefix: "Максимальний допустимий бюджет для цього плану —",
     exclusionsLabel: "Виключені інгредієнти / алергени",
@@ -216,6 +219,9 @@ export const uaDictionary: Dictionary = {
     deletePlanConfirmCta: "Підтвердити видалення",
     deletePlanCancelCta: "Скасувати",
     deletePlanFailed: "Не вдалося видалити план. Спробуйте ще раз.",
+    budgetOverrunNotePrefix: "Орієнтовний чек перевищує цільовий бюджет (",
+    budgetOverrunNoteSuffix:
+      ") через округлення до цілих упаковок. Ціни з газетки є орієнтовними.",
     disclaimer:
       "Ціни, вага упаковок, економія та макроелементи є орієнтовними та розраховані за актуальними акційними газетками.",
     macroLabels: {
@@ -368,6 +374,10 @@ export const uaDictionary: Dictionary = {
     adminSectionDescription:
       "Додавайте нові газетки Biedronka та Lidl і керуйте активними та простроченими акціями.",
     adminFlyersCta: "Газетки (Адмін)",
+    feedbackTitle: "Бета — відгуки та баги",
+    feedbackDescription:
+      "Помітили помилку або маєте ідею для GazetkaPlan? Напишіть нам.",
+    feedbackCta: "Повідомити про баг / Відгук",
   },
   auth: {
     backToApp: "Назад до застосунку",

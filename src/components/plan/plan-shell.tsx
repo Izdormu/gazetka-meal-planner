@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlanGeneratorWizard } from "./plan-generator-wizard";
 import { PlanViewer } from "./plan-viewer";
-import { persistSelectedPlanId } from "@/lib/selected-plan";
+import {
+  persistSelectedPlanId,
+  removePlanTargetBudget,
+  savePlanTargetBudget,
+} from "@/lib/selected-plan";
 import type { UserProfileRow } from "@/types/database";
 import type {
   ActiveDealCounts,
@@ -111,6 +115,7 @@ export function PlanShell({
     setPlans((prev) => [bundle, ...prev]);
     setSelectedPlanId(bundle.plan.id);
     persistSelectedPlanId(bundle.plan.id);
+    savePlanTargetBudget(bundle.plan.id, bundle.targetBudgetPln ?? null);
     setShowWizard(false);
     router.refresh();
   }
@@ -134,7 +139,9 @@ export function PlanShell({
     }
     setPlans((prev) =>
       prev.map((entry) =>
-        entry.plan.id === updatedBundle.plan.id ? updatedBundle : entry
+        entry.plan.id === updatedBundle.plan.id
+          ? { ...updatedBundle, targetBudgetPln: entry.targetBudgetPln }
+          : entry
       )
     );
     persistSelectedPlanId(updatedBundle.plan.id);
@@ -147,6 +154,7 @@ export function PlanShell({
     setPlans(remaining);
     setSelectedPlanId(nextPlanId);
     persistSelectedPlanId(nextPlanId || null);
+    removePlanTargetBudget(deletedPlanId);
     if (remaining.length === 0) {
       setShowWizard(true);
     }
@@ -175,6 +183,7 @@ export function PlanShell({
       selectedPlanId={selectedPlanId}
       dealsById={dealsById}
       quota={quota}
+      profileWeeklyBudgetPln={initialProfile?.weekly_budget_pln ?? null}
       onQuotaChange={setQuota}
       onSelectPlan={handleSelectPlan}
       onPlanUpdated={handlePlanUpdated}

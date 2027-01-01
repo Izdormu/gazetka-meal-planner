@@ -15,6 +15,7 @@ import {
   MilkOff,
   Minus,
   Plus,
+  RefreshCw,
   Sparkles,
   Store,
   Wallet,
@@ -144,6 +145,7 @@ export function PlanGeneratorWizard({
   const [exclusionError, setExclusionError] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isRetryableError, setIsRetryableError] = useState(false);
   const isSubmittingRef = useRef(false);
 
   const parsedBudgetValue =
@@ -235,6 +237,7 @@ export function PlanGeneratorWizard({
   async function handleGenerate() {
     if (isSubmittingRef.current) return;
     setErrorMessage(null);
+    setIsRetryableError(false);
 
     if (isBudgetBlocked) {
       setErrorMessage(
@@ -285,6 +288,7 @@ export function PlanGeneratorWizard({
 
       if (response.status === 504 || response.status === 408) {
         setErrorMessage(dict.generator.errors.timeout);
+        setIsRetryableError(true);
         return;
       }
 
@@ -296,9 +300,16 @@ export function PlanGeneratorWizard({
       ) {
         if (!response.ok && !payload?.error && response.status >= 500 && !isJson) {
           setErrorMessage(dict.generator.errors.timeout);
+          setIsRetryableError(true);
           return;
         }
+        const retryable =
+          response.status === 503 ||
+          response.status === 502 ||
+          response.status === 504 ||
+          response.status === 408;
         setErrorMessage(payload?.error || dict.generator.errors.generic);
+        setIsRetryableError(retryable);
         return;
       }
 
@@ -308,12 +319,19 @@ export function PlanGeneratorWizard({
           meals: payload.meals,
           shoppingItems: payload.shoppingItems,
           lowDealsWarning: Boolean(payload.lowDealsWarning),
+          targetBudgetPln:
+            parsedBudgetValue !== null &&
+            Number.isFinite(parsedBudgetValue) &&
+            parsedBudgetValue > 0
+              ? parsedBudgetValue
+              : null,
         },
         payload.deals ?? [],
         payload.quota
       );
     } catch {
       setErrorMessage(dict.generator.errors.generic);
+      setIsRetryableError(true);
     } finally {
       isSubmittingRef.current = false;
       setIsGenerating(false);
@@ -382,10 +400,31 @@ export function PlanGeneratorWizard({
       {errorMessage && (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs leading-relaxed text-destructive"
+          className="flex flex-col gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs leading-relaxed text-destructive"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{errorMessage}</span>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          {isRetryableError &&
+            isAuthenticated &&
+            !isPlanLimitReached &&
+            !isBudgetBlocked && (
+              <div>
+                <Button
+                  id="wizard-retry-generate-button"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGenerating}
+                  onClick={handleGenerate}
+                  className="h-8 border-destructive/35 bg-background/80 text-xs text-destructive hover:bg-background"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>{dict.generator.retryGenerateCta}</span>
+                </Button>
+              </div>
+            )}
         </div>
       )}
 
@@ -646,21 +685,31 @@ export function PlanGeneratorWizard({
               )}
 
               {budgetEval.status === "tight" && (
-                <p
+                <div
                   role="status"
-                  className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+                  className="space-y-1 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
                 >
-                  {`${dict.generator.budgetPerPersonDayPrefix} ${budgetEval.perPersonDay} ${dict.generator.budgetPerPersonDaySuffix} — ${dict.generator.budgetTightWarning}`}
-                </p>
+                  <p>
+                    {`${dict.generator.budgetPerPersonDayPrefix} ${budgetEval.perPersonDay} ${dict.generator.budgetPerPersonDaySuffix} — ${dict.generator.budgetTightWarning}`}
+                  </p>
+                  <p className="text-[11px] opacity-90">
+                    {dict.generator.budgetWholePackageNote}
+                  </p>
+                </div>
               )}
 
               {budgetEval.status === "comfortable" && (
-                <p
-                  role="status"
-                  className="rounded-xl border border-primary/25 bg-accent/60 px-3 py-2 text-xs leading-relaxed text-accent-foreground"
-                >
-                  {`${dict.generator.budgetPerPersonDayPrefix} ${budgetEval.perPersonDay} ${dict.generator.budgetPerPersonDaySuffix} — ${dict.generator.budgetComfortableHint}`}
-                </p>
+                <div className="space-y-1.5">
+                  <p
+                    role="status"
+                    className="rounded-xl border border-primary/25 bg-accent/60 px-3 py-2 text-xs leading-relaxed text-accent-foreground"
+                  >
+                    {`${dict.generator.budgetPerPersonDayPrefix} ${budgetEval.perPersonDay} ${dict.generator.budgetPerPersonDaySuffix} — ${dict.generator.budgetComfortableHint}`}
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {dict.generator.budgetWholePackageNote}
+                  </p>
+                </div>
               )}
             </div>
           )}
@@ -872,6 +921,12 @@ export function PlanGeneratorWizard({
                   )}
                 </CardContent>
               </Card>
+
+              {weeklyBudget.trim() !== "" && !isBudgetBlocked && (
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {dict.generator.budgetWholePackageNote}
+                </p>
+              )}
 
               {isBudgetBlocked && (
                 <div

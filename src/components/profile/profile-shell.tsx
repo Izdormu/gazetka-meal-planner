@@ -6,9 +6,11 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Check,
+  ExternalLink,
   Globe,
   LogIn,
   LogOut,
+  MessageSquareHeart,
   Minus,
   Plus,
   ShieldCheck,
@@ -47,6 +49,28 @@ import type { PlanMode, StoreSlug, UserProfileRow } from "@/types/database";
 import type { UserAiQuota } from "@/types/quota";
 
 const STORES: StoreSlug[] = ["biedronka", "lidl"];
+const DEFAULT_FEEDBACK_URL =
+  "https://github.com/Izdormu/gazetka-meal-planner/issues/new";
+
+function resolveFeedbackUrl(): string {
+  const raw = process.env.NEXT_PUBLIC_FEEDBACK_URL?.trim();
+  if (!raw) return DEFAULT_FEEDBACK_URL;
+  try {
+    const parsed = new URL(raw);
+    if (
+      parsed.protocol === "https:" ||
+      parsed.protocol === "http:" ||
+      parsed.protocol === "mailto:"
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    // Ignore malformed feedback URL env vars.
+  }
+  return DEFAULT_FEEDBACK_URL;
+}
+
+const FEEDBACK_URL = resolveFeedbackUrl();
 
 interface ProfileShellProps {
   userId: string | null;
@@ -562,6 +586,41 @@ export function ProfileShell({
           <p className="text-xs leading-relaxed text-muted-foreground">
             {dict.profile.languageSwitchHint}
           </p>
+        </CardContent>
+      </Card>
+
+      {/* Beta feedback / bug report link */}
+      <Card>
+        <CardContent className="flex items-center justify-between gap-3 p-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">
+              <MessageSquareHeart className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">
+                {dict.profile.feedbackTitle}
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {dict.profile.feedbackDescription}
+              </p>
+            </div>
+          </div>
+          <a
+            id="profile-feedback-link"
+            href={FEEDBACK_URL}
+            target={FEEDBACK_URL.startsWith("mailto:") ? undefined : "_blank"}
+            rel={
+              FEEDBACK_URL.startsWith("mailto:")
+                ? undefined
+                : "noopener noreferrer"
+            }
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-secondary px-3 text-xs font-semibold text-foreground transition-colors hover:bg-border/70"
+          >
+            <span>{dict.profile.feedbackCta}</span>
+            {!FEEDBACK_URL.startsWith("mailto:") && (
+              <ExternalLink className="h-3.5 w-3.5 opacity-75" />
+            )}
+          </a>
         </CardContent>
       </Card>
     </div>
