@@ -237,6 +237,14 @@ export const uaDictionary: Dictionary = {
     dislikeMealAria: "Не подобається ця страва",
     feedbackFailed: "Не вдалося зберегти оцінку страви. Спробуйте ще раз.",
     feedbackLoginRequired: "Увійдіть, щоб оцінювати страви та зберігати фаворитів.",
+    sourceBadges: {
+      library: "База рецептів",
+      hybrid: "Гібрид",
+      ai: "ШІ",
+    },
+    swappedLibrarySuccess:
+      "Страву миттєво замінено з бази рецептів (0 ліміту ШІ).",
+    swapWithAiCta: "Придумати нову (ШІ)",
   },
   plan: {
     headerEyebrow: "Актуальна газетка",

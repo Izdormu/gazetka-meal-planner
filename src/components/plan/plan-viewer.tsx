@@ -19,6 +19,7 @@ import {
   ReceiptText,
   RefreshCw,
   ShoppingBasket,
+  Sparkles,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -46,6 +47,7 @@ import type {
 } from "@/types/database";
 import type {
   DealSummary,
+  GenerationSource,
   MealView,
   SavedPlanBundle,
 } from "@/types/plan-view";
@@ -125,6 +127,7 @@ export function PlanViewer({
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
     message: string;
+    aiRetryMeal?: MealView;
   } | null>(null);
 
   const activePlanId = activeBundle?.plan.id ?? "";
@@ -158,11 +161,24 @@ export function PlanViewer({
 
   const normalizedMode = normalizePlanMode(plan.mode);
 
+  const inferredSource: GenerationSource = (() => {
+    if (activeBundle.generationSource) {
+      return activeBundle.generationSource;
+    }
+    const linkedCount = meals.filter((m) => Boolean(m.recipe_id)).length;
+    if (meals.length > 0 && linkedCount === meals.length) return "library";
+    if (linkedCount > 0) return "hybrid";
+    return "ai";
+  })();
+
   function toggleMealSteps(mealId: string) {
     setExpandedMealIds((prev) => ({ ...prev, [mealId]: !prev[mealId] }));
   }
 
-  async function handleSwapMeal(meal: MealRow) {
+  async function handleSwapMeal(
+    meal: MealView,
+    strategy: "auto" | "ai" = "auto"
+  ) {
     if (actionInFlightRef.current) return;
     actionInFlightRef.current = true;
     setActionFeedback(null);
@@ -176,6 +192,7 @@ export function PlanViewer({
           plan_id: plan.id,
           meal_id: meal.id,
           language: locale,
+          strategy,
         }),
       });
 
@@ -184,10 +201,11 @@ export function PlanViewer({
       const payload = isJson
         ? ((await response.json().catch(() => null)) as {
             plan?: MealPlanRow;
-            meal?: MealRow;
+            meal?: MealView;
             shoppingItems?: ShoppingItemRow[];
             deals?: DealSummary[];
             quota?: UserAiQuota;
+            swapSource?: "library" | "ai";
             error?: string;
           } | null)
         : null;
@@ -220,10 +238,14 @@ export function PlanViewer({
         return;
       }
 
+      const updatedMealView: MealView = {
+        ...payload.meal,
+        user_vote: payload.meal.user_vote ?? null,
+        is_community_hit: Boolean(payload.meal.is_community_hit),
+      };
+
       const nextMeals = activeBundle.meals.map((m) =>
-        m.id === payload.meal!.id
-          ? { ...payload.meal!, user_vote: null, is_community_hit: false }
-          : m
+        m.id === updatedMealView.id ? updatedMealView : m
       );
 
       onPlanUpdated(
@@ -237,10 +259,18 @@ export function PlanViewer({
         payload.quota
       );
 
-      setActionFeedback({
-        type: "success",
-        message: dict.planView.swappedSuccess,
-      });
+      if (payload.swapSource === "library") {
+        setActionFeedback({
+          type: "success",
+          message: dict.planView.swappedLibrarySuccess,
+          aiRetryMeal: updatedMealView,
+        });
+      } else {
+        setActionFeedback({
+          type: "success",
+          message: dict.planView.swappedSuccess,
+        });
+      }
     } catch {
       setActionFeedback({
         type: "error",
@@ -444,14 +474,24 @@ export function PlanViewer({
   const isSwapLimitReached = Boolean(
     quota && !quota.isUnlimited && quota.swaps.remaining <= 0
   );
+  const anyBusy = swappingMealId !== null || copyingMealId !== null;
 
   return (
     <div className="flex flex-col gap-4">
       {/* Header + New Plan / Delete Plan buttons */}
       <div className="flex items-start justify-between gap-2">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="accent">{dict.modes[normalizedMode].label}</Badge>
+            <Badge
+              variant={inferredSource === "library" ? "outline" : "secondary"}
+              className="gap-1 px-2 py-0.5 text-[11px] font-medium"
+            >
+              {inferredSource !== "library" && (
+                <Sparkles className="h-3 w-3 text-primary" />
+              )}
+              <span>{dict.planView.sourceBadges[inferredSource]}</span>
+            </Badge>
             <span className="text-xs text-muted-foreground">
               {formatDaysCount(plan.days_count, locale)}
             </span>
@@ -673,18 +713,41 @@ export function PlanViewer({
         <div
           role={actionFeedback.type === "error" ? "alert" : "status"}
           className={cn(
-            "flex items-start gap-2.5 rounded-2xl border px-3.5 py-3 text-xs leading-relaxed",
+            "flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-3 text-xs leading-relaxed",
             actionFeedback.type === "error"
               ? "border-destructive/30 bg-destructive/10 text-destructive"
               : "border-primary/25 bg-accent/60 text-foreground"
           )}
         >
-          {actionFeedback.type === "error" ? (
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          ) : (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            {actionFeedback.type === "error" ? (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            )}
+            <span>{actionFeedback.message}</span>
+          </div>
+          {actionFeedback.aiRetryMeal && (
+            <Button
+              id="plan-swap-with-ai-button"
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={anyBusy || isSwapLimitReached}
+              title={
+                isSwapLimitReached
+                  ? dict.quota.swapLimitReachedHint
+                  : undefined
+              }
+              onClick={() =>
+                handleSwapMeal(actionFeedback.aiRetryMeal!, "ai")
+              }
+              className="h-8 shrink-0 gap-1.5 border-primary/35 bg-background text-xs font-medium"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary" />
+              <span>{dict.planView.swapWithAiCta}</span>
+            </Button>
           )}
-          <span>{actionFeedback.message}</span>
         </div>
       )}
 
@@ -738,7 +801,6 @@ export function PlanViewer({
             const isExpanded = Boolean(expandedMealIds[meal.id]);
             const isSwapping = swappingMealId === meal.id;
             const isCopying = copyingMealId === meal.id;
-            const anyBusy = swappingMealId !== null || copyingMealId !== null;
             const canCookTwoDays = meal.day_number < plan.days_count;
 
             return (
@@ -963,13 +1025,8 @@ export function PlanViewer({
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={anyBusy || isSwapLimitReached}
-                      title={
-                        isSwapLimitReached
-                          ? dict.quota.swapLimitReachedHint
-                          : undefined
-                      }
-                      onClick={() => handleSwapMeal(meal)}
+                      disabled={anyBusy}
+                      onClick={() => handleSwapMeal(meal, "auto")}
                       className="h-9 text-xs"
                     >
                       {isSwapping ? (

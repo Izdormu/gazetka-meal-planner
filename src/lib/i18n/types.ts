@@ -161,6 +161,13 @@ export interface Dictionary {
     dislikeMealAria: string;
     feedbackFailed: string;
     feedbackLoginRequired: string;
+    sourceBadges: {
+      library: string;
+      hybrid: string;
+      ai: string;
+    };
+    swappedLibrarySuccess: string;
+    swapWithAiCta: string;
   };
   plan: {
     headerEyebrow: string;

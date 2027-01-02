@@ -243,6 +243,14 @@ export const plDictionary: Dictionary = {
     dislikeMealAria: "Nie lubię tego dania",
     feedbackFailed: "Nie udało się zapisać oceny dania. Spróbuj ponownie.",
     feedbackLoginRequired: "Zaloguj się, aby oceniać dania i zapisywać faworytów.",
+    sourceBadges: {
+      library: "Baza przepisów",
+      hybrid: "Hybryda",
+      ai: "AI",
+    },
+    swappedLibrarySuccess:
+      "Danie zamienione błyskawicznie z bazy przepisów (0 limitu AI).",
+    swapWithAiCta: "Wymyśl nowe (AI)",
   },
   plan: {
     headerEyebrow: "Aktualna gazetka",

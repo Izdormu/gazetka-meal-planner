@@ -19,6 +19,11 @@ import {
   clampHouseholdSize,
   sanitizeExclusionsList,
 } from "@/lib/plan-validation";
+import { loadApprovedRecipesForMatching } from "@/lib/recipes/load-for-matching";
+import {
+  isHybridMatcherEnabled,
+  matchSwapFromRecipes,
+} from "@/lib/recipes/matcher";
 import { SwapMealRequestSchema, SwappedMealOutputSchema } from "@/lib/schemas";
 import {
   getAvailableStoreStaples,
@@ -32,7 +37,7 @@ import type {
   IngredientUsed,
   StoreSlug,
 } from "@/types/database";
-import type { DealSummary } from "@/types/plan-view";
+import type { DealSummary, MealView } from "@/types/plan-view";
 
 export const maxDuration = 60;
 
@@ -161,28 +166,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const { plan_id, meal_id, language } = parsedRequest.data;
+  const { plan_id, meal_id, language, strategy } = parsedRequest.data;
 
   if (language) {
     activeLocale = language;
     dict = getDictionary(activeLocale);
-  }
-
-  const quotaBefore = await getUserAiQuota(
-    user.id,
-    user.email,
-    Boolean(user.email_confirmed_at),
-    supabase
-  );
-  if (!quotaBefore.isUnlimited && quotaBefore.swaps.remaining <= 0) {
-    return NextResponse.json(
-      {
-        error: dict.planView.swapRateLimited,
-        code: "SWAP_QUOTA_EXCEEDED",
-        quota: quotaBefore,
-      },
-      { status: 429 }
-    );
   }
 
   // Authenticated SSR client enforces ownership via RLS (user_id = auth.uid()).
@@ -344,14 +332,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return NextResponse.json(
-      { error: dict.generator.errors.aiUnconfigured },
-      { status: 503 }
-    );
-  }
-
   const activeDealsById = new Map(activeDeals.map((d) => [d.id, d]));
   const allDealsById = new Map<string, DealRow>(existingDealRowsById);
   for (const deal of activeDeals) {
@@ -364,6 +344,248 @@ export async function POST(request: Request) {
   const availableStaplesById = planHasStaples
     ? new Map(availableStaples.map((s) => [s.id, s]))
     : undefined;
+
+  const pinnedDealIdsForOtherMeals = new Set<string>();
+  const pinnedStapleIdsForOtherMeals = new Set<string>();
+  for (const meal of otherMeals) {
+    for (const ing of meal.ingredients_used) {
+      if (ing.deal_id) pinnedDealIdsForOtherMeals.add(ing.deal_id);
+      if (ing.staple_id) pinnedStapleIdsForOtherMeals.add(ing.staple_id);
+    }
+  }
+
+  // Try instant deterministic library swap first in "auto" or "library" mode (0 Gemini calls / 0 AI quota used).
+  if (
+    (strategy === "auto" || strategy === "library") &&
+    isHybridMatcherEnabled()
+  ) {
+    const matchingData = await loadApprovedRecipesForMatching(
+      supabase,
+      user.id
+    );
+    if (matchingData && matchingData.recipes.length > 0) {
+      const otherRecipeIds = otherMeals
+        .map((m) => m.recipe_id)
+        .filter((id): id is string => Boolean(id));
+      const strictExcludeIds = [
+        ...(targetMeal.recipe_id ? [targetMeal.recipe_id] : []),
+        ...otherRecipeIds,
+      ];
+
+      let librarySwap = matchSwapFromRecipes({
+        recipes: matchingData.recipes,
+        deals: activeDeals,
+        staples: availableStaples,
+        includeStaples: planHasStaples,
+        dayNumber: targetMeal.day_number,
+        mealType: targetMeal.meal_type,
+        householdSize,
+        mode: normalizedMode,
+        exclusions: normalizedExclusions,
+        language: activeLocale,
+        userVotes: matchingData.userVotes,
+        excludeRecipeIds: strictExcludeIds,
+        excludeTitles: [targetMeal.title, ...otherMeals.map((m) => m.title)],
+        pinnedDealIds: Array.from(pinnedDealIdsForOtherMeals),
+        pinnedStapleIds: Array.from(pinnedStapleIdsForOtherMeals),
+      });
+
+      // If no brand-new dish fits a long plan, allow reusing another day's recipe (still excluding the outgoing meal).
+      if (!librarySwap.ok && otherRecipeIds.length > 0) {
+        librarySwap = matchSwapFromRecipes({
+          recipes: matchingData.recipes,
+          deals: activeDeals,
+          staples: availableStaples,
+          includeStaples: planHasStaples,
+          dayNumber: targetMeal.day_number,
+          mealType: targetMeal.meal_type,
+          householdSize,
+          mode: normalizedMode,
+          exclusions: normalizedExclusions,
+          language: activeLocale,
+          userVotes: matchingData.userVotes,
+          excludeRecipeIds: targetMeal.recipe_id ? [targetMeal.recipe_id] : [],
+          excludeTitles: [targetMeal.title],
+          pinnedDealIds: Array.from(pinnedDealIdsForOtherMeals),
+          pinnedStapleIds: Array.from(pinnedStapleIdsForOtherMeals),
+        });
+      }
+
+      if (librarySwap.ok) {
+        const chosen = librarySwap.meal;
+        const { data: updatedMeal, error: mealUpdateError } = await supabase
+          .from("meals")
+          .update({
+            day_number: targetMeal.day_number,
+            meal_type: targetMeal.meal_type,
+            title: chosen.title,
+            prep_time_min: chosen.prep_time_min,
+            recipe_steps: chosen.recipe_steps,
+            ingredients_used: chosen.ingredients_used,
+            macros: chosen.macros,
+            recipe_id: chosen.recipe_id,
+          })
+          .eq("id", targetMeal.id)
+          .select("*")
+          .single();
+
+        if (mealUpdateError || !updatedMeal) {
+          console.error(
+            "[swap-meal] Failed to persist library swap:",
+            mealUpdateError
+          );
+          return NextResponse.json(
+            { error: dict.planView.swapFailed },
+            { status: 500 }
+          );
+        }
+
+        const nextMeals = planMeals.map((m) =>
+          m.id === updatedMeal.id ? updatedMeal : m
+        );
+
+        const recalc = await recalculateAndSyncShoppingItems({
+          supabase,
+          planId: plan.id,
+          meals: nextMeals,
+          dealsById: allDealsById,
+          staplesById: STORE_STAPLES_BY_ID,
+        });
+
+        if (!recalc.ok) {
+          await supabase
+            .from("meals")
+            .update({
+              day_number: targetMeal.day_number,
+              meal_type: targetMeal.meal_type,
+              title: targetMeal.title,
+              prep_time_min: targetMeal.prep_time_min,
+              recipe_steps: targetMeal.recipe_steps,
+              ingredients_used: targetMeal.ingredients_used,
+              macros: targetMeal.macros,
+              recipe_id: targetMeal.recipe_id ?? null,
+            })
+            .eq("id", targetMeal.id);
+
+          return NextResponse.json(
+            { error: dict.planView.swapFailed },
+            { status: recalc.status }
+          );
+        }
+
+        if (targetMeal.recipe_id) {
+          try {
+            const admin = createAdminClient();
+            if (admin) {
+              await admin.rpc("increment_recipe_counter", {
+                p_recipe_id: targetMeal.recipe_id,
+                p_column: "swap_out_count",
+              });
+            }
+          } catch (signalErr) {
+            console.warn(
+              "[swap-meal] Non-blocking swap_out_count error:",
+              signalErr
+            );
+          }
+        }
+
+        const usedDealSummaries: DealSummary[] = [];
+        const seenDealIds = new Set<string>();
+        for (const item of recalc.shoppingItems) {
+          if (!item.deal_id || seenDealIds.has(item.deal_id)) continue;
+          const deal = allDealsById.get(item.deal_id);
+          if (!deal) continue;
+          seenDealIds.add(item.deal_id);
+          usedDealSummaries.push({
+            id: deal.id,
+            name: deal.name,
+            category: deal.category,
+            package_weight_g: deal.package_weight_g,
+            promo_price_pln: Number(deal.promo_price_pln),
+            regular_price_pln:
+              deal.regular_price_pln === null
+                ? null
+                : Number(deal.regular_price_pln),
+            promo_condition: deal.promo_condition,
+            store: flyerStoreById.get(deal.flyer_id) ?? "biedronka",
+          });
+        }
+
+        const enrichedMeal: MealView = {
+          ...updatedMeal,
+          user_vote: matchingData.userVotes[chosen.recipe_id] ?? null,
+          is_community_hit: Boolean(
+            matchingData.communityHitByRecipeId.get(chosen.recipe_id)
+          ),
+        };
+
+        const currentQuota = await getUserAiQuota(
+          user.id,
+          user.email,
+          Boolean(user.email_confirmed_at),
+          supabase
+        );
+
+        console.info(
+          `[swap-meal] Instant library swap in ${librarySwap.durationMs}ms (0 Gemini calls, 0 AI quota used)`
+        );
+
+        return NextResponse.json({
+          plan: recalc.plan,
+          meal: enrichedMeal,
+          shoppingItems: recalc.shoppingItems,
+          deals: usedDealSummaries,
+          quota: currentQuota,
+          swapSource: "library",
+        });
+      }
+    }
+
+    if (strategy === "library") {
+      return NextResponse.json(
+        {
+          error: dict.planView.swapFailed,
+          code: "NO_LIBRARY_SWAP",
+        },
+        { status: 404 }
+      );
+    }
+  } else if (strategy === "library") {
+    return NextResponse.json(
+      {
+        error: dict.planView.swapFailed,
+        code: "NO_LIBRARY_SWAP",
+      },
+      { status: 404 }
+    );
+  }
+
+  // Enforce the user's 24h AI swap quota ONLY right before invoking Gemini.
+  const quotaBefore = await getUserAiQuota(
+    user.id,
+    user.email,
+    Boolean(user.email_confirmed_at),
+    supabase
+  );
+  if (!quotaBefore.isUnlimited && quotaBefore.swaps.remaining <= 0) {
+    return NextResponse.json(
+      {
+        error: dict.planView.swapRateLimited,
+        code: "SWAP_QUOTA_EXCEEDED",
+        quota: quotaBefore,
+      },
+      { status: 429 }
+    );
+  }
+
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return NextResponse.json(
+      { error: dict.generator.errors.aiUnconfigured },
+      { status: 503 }
+    );
+  }
 
   // Summarize opened packages used across otherMeals to encourage Zero Waste reuse.
   const usedGramsByDeal = new Map<string, number>();
@@ -764,11 +986,18 @@ export async function POST(request: Request) {
     supabase
   );
 
+  const enrichedAiMeal: MealView = {
+    ...updatedMeal,
+    user_vote: null,
+    is_community_hit: false,
+  };
+
   return NextResponse.json({
     plan: recalc.plan,
-    meal: updatedMeal,
+    meal: enrichedAiMeal,
     shoppingItems: recalc.shoppingItems,
     deals: usedDealSummaries,
     quota: updatedQuota,
+    swapSource: "ai",
   });
 }

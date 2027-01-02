@@ -25,10 +25,13 @@ export type DealSummary = {
 export type ActiveFlyerCounts = Record<StoreSlug, number>;
 export type ActiveDealCounts = Record<StoreSlug, number>;
 
+export type GenerationSource = "library" | "hybrid" | "ai";
+
 export type SavedPlanBundle = {
   plan: MealPlanRow;
   meals: MealView[];
   shoppingItems: ShoppingItemRow[];
   lowDealsWarning?: boolean;
   targetBudgetPln?: number | null;
+  generationSource?: GenerationSource;
 };

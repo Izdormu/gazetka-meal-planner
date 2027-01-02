@@ -1,7 +1,12 @@
+import {
+  inferIngredientKey,
+  normalizePolishText,
+} from "@/lib/recipes/ingredient-keys";
 import type { PlanMode } from "@/types/database";
 
 export type StoreStaple = {
   id: string;
+  ingredient_key: string;
   name: string;
   category: string;
   package_weight_g: number;
@@ -23,6 +28,7 @@ export type StoreStaple = {
 export const STORE_STAPLES: readonly StoreStaple[] = [
   {
     id: "staple_eggs_10",
+    ingredient_key: "eggs",
     name: "Jaja ściółkowe M (10 szt.)",
     category: "Nabiał i jaja",
     package_weight_g: 600,
@@ -32,6 +38,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_white_rice_400g",
+    ingredient_key: "rice",
     name: "Ryż biały (4×100 g)",
     category: "Produkty sypkie i spiżarnia",
     package_weight_g: 400,
@@ -41,6 +48,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_pasta_500g",
+    ingredient_key: "pasta",
     name: "Makaron pszenny (500 g)",
     category: "Produkty sypkie i spiżarnia",
     package_weight_g: 500,
@@ -50,6 +58,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_potatoes_1kg",
+    ingredient_key: "potato",
     name: "Ziemniaki jadalne (1 kg)",
     category: "Warzywa i owoce",
     package_weight_g: 1000,
@@ -59,6 +68,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_oats_500g",
+    ingredient_key: "oats",
     name: "Płatki owsiane górskie (500 g)",
     category: "Produkty sypkie i spiżarnia",
     package_weight_g: 500,
@@ -68,6 +78,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_onion_1kg",
+    ingredient_key: "onion",
     name: "Cebula żółta (1 kg)",
     category: "Warzywa i owoce",
     package_weight_g: 1000,
@@ -77,6 +88,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_carrot_1kg",
+    ingredient_key: "carrot",
     name: "Marchew (1 kg)",
     category: "Warzywa i owoce",
     package_weight_g: 1000,
@@ -86,6 +98,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_natural_yogurt_400g",
+    ingredient_key: "natural_yogurt",
     name: "Jogurt naturalny (400 g)",
     category: "Nabiał i jaja",
     package_weight_g: 400,
@@ -95,6 +108,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_bread_500g",
+    ingredient_key: "bread",
     name: "Chleb pszenno-żytni (500 g)",
     category: "Pieczywo",
     package_weight_g: 500,
@@ -104,6 +118,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_tortilla_250g",
+    ingredient_key: "tortilla",
     name: "Placki tortilla pszenne (4 szt.)",
     category: "Pieczywo",
     package_weight_g: 250,
@@ -113,6 +128,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_canned_tomatoes_400g",
+    ingredient_key: "canned_tomatoes",
     name: "Pomidory krojone w puszce (400 g)",
     category: "Produkty sypkie i spiżarnia",
     package_weight_g: 400,
@@ -122,6 +138,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_garlic_100g",
+    ingredient_key: "garlic",
     name: "Czosnek świeży (2 główki)",
     category: "Warzywa i owoce",
     package_weight_g: 100,
@@ -131,6 +148,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_bananas_1kg",
+    ingredient_key: "banana",
     name: "Banany (1 kg)",
     category: "Warzywa i owoce",
     package_weight_g: 1000,
@@ -140,6 +158,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_twarog_250g",
+    ingredient_key: "twarog",
     name: "Twaróg półtłusty (250 g)",
     category: "Nabiał i jaja",
     package_weight_g: 250,
@@ -149,6 +168,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_buckwheat_400g",
+    ingredient_key: "buckwheat",
     name: "Kasza gryczana (4×100 g)",
     category: "Produkty sypkie i spiżarnia",
     package_weight_g: 400,
@@ -158,6 +178,7 @@ export const STORE_STAPLES: readonly StoreStaple[] = [
   },
   {
     id: "staple_frozen_veggies_450g",
+    ingredient_key: "frozen_veg_mix",
     name: "Mieszanka warzywna na patelnię (450 g)",
     category: "Warzywa i owoce",
     package_weight_g: 450,
@@ -171,35 +192,99 @@ export const STORE_STAPLES_BY_ID: ReadonlyMap<string, StoreStaple> = new Map(
   STORE_STAPLES.map((staple) => [staple.id, staple])
 );
 
+const stapleIngredientKeyCache = new Map<string, string | null>();
+
 export function getStoreStapleById(id: string): StoreStaple | undefined {
   return STORE_STAPLES_BY_ID.get(id);
 }
 
 /**
+ * Resolves the canonical ingredient_key for a store staple using its explicit
+ * field first and falling back to inferIngredientKey() (cached in memory).
+ */
+export function resolveStapleIngredientKey(staple: StoreStaple): string | null {
+  if (staple.ingredient_key) {
+    return staple.ingredient_key;
+  }
+  const cached = stapleIngredientKeyCache.get(staple.id);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const inferred = inferIngredientKey(staple.name);
+  stapleIngredientKeyCache.set(staple.id, inferred);
+  return inferred;
+}
+
+function exclusionsMatchStems(
+  exclusions: readonly string[],
+  stems: readonly string[]
+): boolean {
+  return exclusions.some((term) => stems.some((stem) => term.includes(stem)));
+}
+
+/**
  * Returns basic store staples filtered by user exclusions and active mode
- * (e.g., excludes lactose-containing dairy when mode is lactose_free).
+ * (e.g., excludes lactose-containing dairy when mode is lactose_free or when
+ * PL/UA dairy, egg, or gluten synonyms are excluded).
  */
 export function getAvailableStoreStaples(
   normalizedExclusions: readonly string[],
   mode: PlanMode
 ): StoreStaple[] {
+  const lowerExclusions = normalizedExclusions.map((term) =>
+    term.toLowerCase().trim()
+  );
+
+  const excludeLactose =
+    mode === "lactose_free" ||
+    exclusionsMatchStems(lowerExclusions, [
+      "laktoz",
+      "mleko",
+      "nabiał",
+      "nabial",
+      "лактоз",
+      "моло",
+    ]);
+  const excludeEggs = exclusionsMatchStems(lowerExclusions, [
+    "jaj",
+    "яйц",
+    "egg",
+  ]);
+  const excludeGluten = exclusionsMatchStems(lowerExclusions, [
+    "gluten",
+    "глютен",
+  ]);
+
   return STORE_STAPLES.filter((staple) => {
-    if (mode === "lactose_free" && staple.allergen_tags.includes("laktoza")) {
+    if (excludeLactose && staple.allergen_tags.includes("laktoza")) {
+      return false;
+    }
+    if (excludeEggs && staple.allergen_tags.includes("jaja")) {
+      return false;
+    }
+    if (excludeGluten && staple.allergen_tags.includes("gluten")) {
       return false;
     }
 
-    if (normalizedExclusions.length === 0) {
+    if (lowerExclusions.length === 0) {
       return true;
     }
 
-    const haystack = [
+    const haystackRaw = [
       staple.name,
       staple.category,
+      staple.ingredient_key,
       ...staple.allergen_tags,
     ]
       .join(" ")
       .toLowerCase();
+    const haystackNormalized = normalizePolishText(haystackRaw);
 
-    return !normalizedExclusions.some((term) => haystack.includes(term));
+    return !lowerExclusions.some((term) => {
+      if (!term) return false;
+      if (haystackRaw.includes(term)) return true;
+      const normTerm = normalizePolishText(term);
+      return normTerm.length >= 2 && haystackNormalized.includes(normTerm);
+    });
   });
 }

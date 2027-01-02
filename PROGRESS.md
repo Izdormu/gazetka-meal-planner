@@ -283,7 +283,7 @@
   - Added **`Twój faworyt` / `Твій фаворит`** (`user_vote === 1`) and **`Hit społeczności` / `Хіт спільноти`** (`is_community_hit`) micro-badges.
 - **Verification:** Added test #14 in `scripts/verify-edge-cases.ts` (`14/14 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
-### Крок #20 — Recipe Library (Stage 2): `/admin/recipes` Moderation UI, Deal Key Backfill & 131 PL/UA Seed Catalog
+### Крок #20 (`86bfeeb`) — Recipe Library (Stage 2): `/admin/recipes` Moderation UI, Deal Key Backfill & 131 PL/UA Seed Catalog
 - **Deal `ingredient_key` Audit, Hardening & Backfill:**
   - Upgraded `src/lib/recipes/ingredient-keys.ts` with canonical registry exports (`INGREDIENT_KEY_DEFINITIONS`, `CANONICAL_INGREDIENT_KEYS`, `MEAT_AND_FISH_INGREDIENT_KEYS`, `LACTOSE_DAIRY_INGREDIENT_KEYS`, `INGREDIENT_ALLERGENS_BY_KEY`) and strict precedence/word-boundary rules fixing real-world false positives (`Mlekovita` butter, `Polędwica z dorsza`, `Salami pepperoni`, `Parówki z szynki`, `Bułka ze skyrem`, `Ser topiony z szynką`, `Mleko kokosowe`, `Masło orzechowe`, `Oliwki nadziewane papryką`, juices/sodas, `bez zalewy olejowej`).
   - Wired `inferIngredientKey(deal.name)` into `POST /api/flyers/publish` so all newly published deals auto-tag.
@@ -300,6 +300,32 @@
   - Added admin-guarded `GET`/`POST /api/admin/recipes` and `PATCH`/`DELETE /api/admin/recipes/[id]` (approval readiness gate requiring PL+UA title & steps, `slot_types`, and `ingredients`; HTTP `409` on duplicate fingerprint/slug).
   - Added **`Przepisy` / `Рецепти`** tab to `AdminNavTabs`, created `src/app/admin/recipes/page.tsx`, `src/components/admin/admin-recipes-client.tsx`, and `src/components/admin/recipe-editor-modal.tsx` with KPI pills, filters, telemetry (`👍`/`👎`/`↻`/`⇄`/score), structured ingredient editor, PL/UA editing, one-click approve/archive/delete with `useRef` double-click guards.
 - **i18n & Verification:** Added complete PL/UA `adminTabs.recipes` and `adminRecipes` dictionaries and test #15 in `scripts/verify-edge-cases.ts`. Verified: `verify-recipes-seed.ts` (`131` valid), `verify-edge-cases.ts` (`15/15 PASS`), `verify-package-math.ts` (`PASS`), `tsc` (`0`), `lint` (`0`), `build` (`0`, 29 routes).
+
+### Крок #21 — Hybrid Recipe Engine (Stage 3): Deterministic Matcher, Zero-Waste Scoring & Instant Library Swaps
+- **Feature Switch & Staple Keys:**
+  - Added `HYBRID_RECIPE_MATCHER_ENABLED=true` kill-switch to `.env.example` (defaults to enabled unless explicitly `"false"`).
+  - Added explicit canonical `ingredient_key` on all 16 staples in `src/lib/store-staples.ts`, exported `resolveStapleIngredientKey()`, and hardened `getAvailableStoreStaples()` for PL/UA allergen synonyms (`молоко`/`лактоз`/`яйц`/`глютен`).
+- **Deterministic Matcher & RLS Loader (`src/lib/recipes/matcher.ts`, `src/lib/recipes/load-for-matching.ts`):**
+  - Implemented `isHybridMatcherEnabled()`, `SAFE_EQUIVALENT_KEYS`, `matchPlanFromRecipes()`, and `matchSwapFromRecipes()` with strict deal-first Zero Waste binding (`pinnedDealIds`, then cheapest PLN/g), optional staple binding, pantry essentials mapping (`salt`, `pepper`, `water`, `oil`, `olive_oil`), `household_size` scaling with per-1-portion derived macros, Bayesian `quality_score` + `repeat_count` − `swap_out_count` + personal like boost (`+22`) + dislike hard-exclusion + ~18% exploration boost for `<3`-vote recipes + anti-repetition penalties + seasonal featured deal boost (`duck`, `salmon`, `cod`, `white_fish`, `beef`, `pork_ribs`, `shrimp`).
+  - Added `loadApprovedRecipesForMatching()` using strictly the authenticated SSR client (RLS-scoped; returns `null` on error for seamless AI fallback).
+- **Hybrid Plan Generation & Instant Swaps (`POST /api/generate-plan`, `POST /api/swap-meal`, `src/lib/schemas.ts`):**
+  - Added `ingredient_key` to `deals` select in `POST /api/generate-plan`; preserved invariant `filterDealsForPlan()` strictly BEFORE recipe matching AND BEFORE prompt-catalog capping.
+  - Supports 3 generation modes returning `generationSource`: **Fast Path (`library`, 0 Gemini calls, works without `GEMINI_API_KEY`)**, **Hybrid Partial (`hybrid`, `>= 50%` slots filled deterministically; Gemini generates ONLY missing slots with `pinnedDealIds` & already-planned titles)**, and **Full AI Fallback (`ai`)**.
+  - Extended `SwapMealRequestSchema` with `strategy: z.enum(["auto", "library", "ai"]).optional().default("auto")`.
+  - **Quota & Telemetry Design Note:** No fake rows are written to `ai_usage_logs`, keeping `/admin/usage` Free-Tier Gemini RPD/RPM telemetry accurate. Fast Path plans still count fairly toward the user's `5/24h` plan quota via `meal_plans` in `src/lib/user-quota.ts`. Instant library swaps cost 0 Gemini calls and **0 AI swap quota**; the `15/24h` AI swap quota (`429`) is enforced strictly right before Gemini is invoked (`strategy === "ai"` or library miss).
+- **UI & i18n (`PL` & `UA`):**
+  - Exported `GenerationSource` and added `generationSource?` to `SavedPlanBundle` (`src/types/plan-view.ts`); forwarded from `PlanGeneratorWizard`.
+  - Added `planView.sourceBadges` (`Baza przepisów`/`База рецептів`, `Hybryda`/`Гібрид`, `AI`/`ШІ`), `planView.swappedLibrarySuccess`, and `planView.swapWithAiCta` (`Wymyśl nowe (AI)`/`Придумати нову (ШІ)`) in `src/lib/i18n/{types,pl,ua}.ts`.
+  - In `PlanViewer`: added compact header source pill, unblocked primary `"Zamień danie"` button from AI swap quota (`strategy: "auto"`), preserved `user_vote`/`is_community_hit` on library swaps, and rendered inline `"Wymyśl nowe (AI)" / "Придумати нову (ШІ)"` follow-up button in the swap feedback banner (disabled when AI quota exhausted).
+- **Verification (`scripts/verify-recipe-matcher.ts` — 9 unit assertions + live read-only 108-scenario matrix on `icxlfmmbqahkxhobnxur`, 0 DB writes, 0 Gemini calls):**
+  - **Live matrix (5 flyers valid `2027-01-02`, 131 approved recipes, 191 deals; 6 modes × 3 stores × 1/3/7d × `includeStaples: [false, true]`):**
+    - Fast Path (`library`): **`78 / 108 (72.2%)`**
+    - Hybrid Partial (`hybrid`): **`6 / 108 (5.6%)`** (combined **`77.8%`**)
+    - Full AI Fallback (`ai`): **`24 / 108 (22.2%)`**
+    - Avg match latency: **`3.15 ms`** · Avg promo items/meal: **`3.04`**
+    - Diet/allergen violations: **`0`** · Fast Path calc failures: **`0`**
+    - Per-mode (`18` each): `budget` `9/0/9`, `high_protein` `15/0/3`, `airfryer_15m` `15/0/3`, `student` `15/3/0`, `vege` `15/3/0`, `lactose_free` `9/0/9`.
+  - Full suite: `verify-recipe-matcher.ts` (9/9 + live matrix PASS), `verify-recipes-seed.ts` (131 valid), `verify-edge-cases.ts` (15/15 PASS), `verify-package-math.ts` (PASS), `tsc` (0), `lint` (0), `build` (0, 29 routes).
 
 ---
 

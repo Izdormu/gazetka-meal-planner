@@ -233,10 +233,13 @@ export const AddManualShoppingItemSchema = z.object({
   packagesCount: z.number().int().min(1).max(20).optional().default(1),
 });
 
+export const SwapMealStrategySchema = z.enum(["auto", "library", "ai"]);
+
 export const SwapMealRequestSchema = z.object({
   plan_id: z.string().uuid(),
   meal_id: z.string().uuid(),
   language: AppLanguageSchema.optional(),
+  strategy: SwapMealStrategySchema.optional().default("auto"),
 });
 
 export const CookTwoDaysRequestSchema = z.object({

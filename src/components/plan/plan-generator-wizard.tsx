@@ -277,6 +277,7 @@ export function PlanGeneratorWizard({
             shoppingItems?: ShoppingItemRow[];
             deals?: DealSummary[];
             lowDealsWarning?: boolean;
+            generationSource?: "library" | "hybrid" | "ai";
             quota?: UserAiQuota;
             error?: string;
           } | null)
@@ -319,6 +320,7 @@ export function PlanGeneratorWizard({
           meals: payload.meals,
           shoppingItems: payload.shoppingItems,
           lowDealsWarning: Boolean(payload.lowDealsWarning),
+          generationSource: payload.generationSource,
           targetBudgetPln:
             parsedBudgetValue !== null &&
             Number.isFinite(parsedBudgetValue) &&
