@@ -244,6 +244,10 @@ export const CookTwoDaysRequestSchema = z.object({
   meal_id: z.string().uuid(),
 });
 
+export const MealFeedbackRequestSchema = z.object({
+  vote: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
+});
+
 export const SwappedMealOutputSchema = z.object({
   meal: GeneratedMealSchema,
 });
@@ -324,6 +328,7 @@ export type AddManualShoppingItemInput = z.infer<
 >;
 export type SwapMealRequest = z.infer<typeof SwapMealRequestSchema>;
 export type CookTwoDaysRequest = z.infer<typeof CookTwoDaysRequestSchema>;
+export type MealFeedbackRequest = z.infer<typeof MealFeedbackRequestSchema>;
 export type SwappedMealOutput = z.infer<typeof SwappedMealOutputSchema>;
 export type UserProfileFormValues = z.infer<typeof UserProfileFormSchema>;
 export type AiTaskInput = z.infer<typeof AiTaskSchema>;

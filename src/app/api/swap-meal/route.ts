@@ -24,6 +24,7 @@ import {
   getAvailableStoreStaples,
   STORE_STAPLES_BY_ID,
 } from "@/lib/store-staples";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getUserAiQuota } from "@/lib/user-quota";
 import type {
@@ -673,6 +674,7 @@ export async function POST(request: Request) {
       recipe_steps: replacement.recipe_steps,
       ingredients_used: normalizedIngredients,
       macros: replacement.macros,
+      recipe_id: null,
     })
     .eq("id", targetMeal.id)
     .select("*")
@@ -710,6 +712,7 @@ export async function POST(request: Request) {
         recipe_steps: targetMeal.recipe_steps,
         ingredients_used: targetMeal.ingredients_used,
         macros: targetMeal.macros,
+        recipe_id: targetMeal.recipe_id ?? null,
       })
       .eq("id", targetMeal.id);
 
@@ -717,6 +720,21 @@ export async function POST(request: Request) {
       { error: dict.planView.swapFailed },
       { status: recalc.status }
     );
+  }
+
+  // Best-effort implicit signal: track swap-out on outgoing linked recipe without blocking response.
+  if (targetMeal.recipe_id) {
+    try {
+      const admin = createAdminClient();
+      if (admin) {
+        await admin.rpc("increment_recipe_counter", {
+          p_recipe_id: targetMeal.recipe_id,
+          p_column: "swap_out_count",
+        });
+      }
+    } catch (signalErr) {
+      console.warn("[swap-meal] Non-blocking swap_out_count error:", signalErr);
+    }
   }
 
   const usedDealSummaries: DealSummary[] = [];

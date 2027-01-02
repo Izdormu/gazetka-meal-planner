@@ -155,6 +155,12 @@ export interface Dictionary {
       carbs: string;
     };
     emptyMealsTitle: string;
+    favoriteBadge: string;
+    communityHitBadge: string;
+    likeMealAria: string;
+    dislikeMealAria: string;
+    feedbackFailed: string;
+    feedbackLoginRequired: string;
   };
   plan: {
     headerEyebrow: string;

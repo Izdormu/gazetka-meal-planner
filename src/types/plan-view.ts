@@ -1,9 +1,15 @@
 import type {
   MealPlanRow,
   MealRow,
+  RecipeVoteValue,
   ShoppingItemRow,
   StoreSlug,
 } from "@/types/database";
+
+export type MealView = MealRow & {
+  user_vote?: RecipeVoteValue | null;
+  is_community_hit?: boolean;
+};
 
 export type DealSummary = {
   id: string;
@@ -21,7 +27,7 @@ export type ActiveDealCounts = Record<StoreSlug, number>;
 
 export type SavedPlanBundle = {
   plan: MealPlanRow;
-  meals: MealRow[];
+  meals: MealView[];
   shoppingItems: ShoppingItemRow[];
   lowDealsWarning?: boolean;
   targetBudgetPln?: number | null;

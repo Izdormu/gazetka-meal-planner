@@ -28,9 +28,23 @@ import {
   parseCooldownSecondsFromError,
 } from "../src/lib/auth/magic-link";
 import {
+  buildRecipeFingerprint,
+  buildRecipeSlug,
+  detectMealLanguage,
+} from "../src/lib/recipes/candidates";
+import {
+  inferAllergenFlags,
+  inferIngredientKey,
+} from "../src/lib/recipes/ingredient-keys";
+import {
+  computeBayesianQualityScore,
+  shouldShowCommunityHitBadge,
+} from "../src/lib/recipes/scoring";
+import {
   GeneratedPlanOutputSchema,
   GeneratePlanRequestSchema,
   IngredientUsedSchema,
+  MealFeedbackRequestSchema,
   SwappedMealOutputSchema,
   UserProfileFormSchema,
 } from "../src/lib/schemas";
@@ -936,6 +950,78 @@ test("filterDealsForPlan before prompt cap leaves zero forbidden leaks & normali
     thinkingLevel: ThinkingLevel.LOW,
   });
   assert.equal(flash36Attempt.config.responseMimeType, "application/json");
+});
+
+// 14. Action #19: Recipe scoring, ingredient keys, fingerprinting, slug & feedback schema
+test("Recipe library foundation: Bayesian scoring, Community Hit gate, ingredient keys, fingerprint, slug & feedback schema", () => {
+  // Bayesian score matches Postgres formula: (likes + 5 * 0.65) / (likes + dislikes + 5)
+  assert.equal(computeBayesianQualityScore(0, 0), 0.65);
+  assert.equal(computeBayesianQualityScore(3, 0), 0.7813); // (3 + 3.25) / 8 = 0.78125 -> 0.7813
+  assert.equal(computeBayesianQualityScore(2, 1), 0.6563); // (2 + 3.25) / 8 = 0.65625 -> 0.6563
+  assert.equal(computeBayesianQualityScore(-5, -2), 0.65);
+
+  // Community Hit requires totalVotes >= 3 AND score >= 0.72 (never show 1-vote 100%)
+  assert.equal(shouldShowCommunityHitBadge(0, 0), false);
+  assert.equal(shouldShowCommunityHitBadge(1, 0), false);
+  assert.equal(shouldShowCommunityHitBadge(2, 0), false);
+  assert.equal(shouldShowCommunityHitBadge(3, 0), true);
+  assert.equal(shouldShowCommunityHitBadge(2, 1), false);
+  assert.equal(shouldShowCommunityHitBadge(5, 1), true);
+
+  // Ingredient key inference (Polish diacritics & specificity)
+  assert.equal(inferIngredientKey("Filet z piersi kurczaka 500 g"), "chicken_breast");
+  assert.equal(inferIngredientKey("Udko z kurczaka"), "chicken_thigh");
+  assert.equal(inferIngredientKey("Łosoś świeży płat"), "salmon");
+  assert.equal(inferIngredientKey("Twaróg półtłusty 250g"), "twarog");
+  assert.equal(inferIngredientKey("Jogurt grecki naturalny"), "greek_yogurt");
+  assert.equal(inferIngredientKey("Mleko bez laktozy 1,5%"), "lactose_free_milk");
+  assert.equal(inferIngredientKey("Napój owsiany"), "plant_milk");
+  assert.equal(inferIngredientKey("Pomidory krojone w puszce"), "canned_tomatoes");
+  assert.equal(inferIngredientKey("Kasza gryczana 4x100g"), "buckwheat");
+  assert.equal(inferIngredientKey("Oliwa z oliwek"), "olive_oil");
+  assert.equal(inferIngredientKey("Produkt całkowicie nieznany"), null);
+
+  // Allergen inference honors free-from markers
+  assert.deepEqual(
+    inferAllergenFlags(["Mleko bez laktozy", "Makaron bez glutenu"]),
+    []
+  );
+  assert.deepEqual(
+    inferAllergenFlags(["Twaróg półtłusty", "Chleb pszenny", "Jaja ściółkowe"]),
+    ["eggs", "gluten", "lactose"]
+  );
+
+  // Fingerprint is order-independent, pantry-excluded, and slot-sensitive
+  const fpA = buildRecipeFingerprint("lunch", ["rice", "chicken_breast", "oil", "salt"]);
+  const fpB = buildRecipeFingerprint("lunch", ["chicken_breast", "water", "rice", "pepper"]);
+  const fpDinner = buildRecipeFingerprint("dinner", ["rice", "chicken_breast"]);
+  assert.equal(fpA, fpB);
+  assert.notEqual(fpA, fpDinner);
+  assert.equal(fpA.length, 32);
+
+  // Language detection & slug transliteration (PL + UA)
+  assert.equal(
+    detectMealLanguage("Kurczak z ryżem", [{ step_number: 1, instruction: "Podsmaż." }]),
+    "pl"
+  );
+  assert.equal(
+    detectMealLanguage("Курка з рисом", [{ step_number: 1, instruction: "Обсмаж." }]),
+    "ua"
+  );
+  const plSlug = buildRecipeSlug("Łosoś z brokułem", fpA);
+  assert.equal(plSlug.startsWith("losos-z-brokulem-"), true);
+  assert.equal(/^[a-z0-9-]+$/.test(plSlug), true);
+
+  const uaSlug = buildRecipeSlug("Курка з гречкою", fpA);
+  assert.equal(uaSlug.startsWith("kurka-z-hrechkoyu-"), true);
+  assert.equal(/^[a-z0-9-]+$/.test(uaSlug), true);
+
+  // Feedback payload schema validation
+  assert.equal(MealFeedbackRequestSchema.safeParse({ vote: 1 }).success, true);
+  assert.equal(MealFeedbackRequestSchema.safeParse({ vote: -1 }).success, true);
+  assert.equal(MealFeedbackRequestSchema.safeParse({ vote: 0 }).success, true);
+  assert.equal(MealFeedbackRequestSchema.safeParse({ vote: 2 }).success, false);
+  assert.equal(MealFeedbackRequestSchema.safeParse({ vote: "1" }).success, false);
 });
 
 console.log(`\nAll ${passed} edge-case checks passed.`);

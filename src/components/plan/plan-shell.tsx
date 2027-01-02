@@ -161,6 +161,47 @@ export function PlanShell({
     router.refresh();
   }
 
+  function handleMealFeedbackUpdated(
+    planId: string,
+    mealId: string,
+    patch: {
+      recipe_id: string | null;
+      user_vote: -1 | 1 | null;
+      is_community_hit: boolean;
+    }
+  ) {
+    setPlans((prev) =>
+      prev.map((entry) => {
+        if (entry.plan.id !== planId) return entry;
+        return {
+          ...entry,
+          meals: entry.meals.map((meal) => {
+            if (meal.id === mealId) {
+              return {
+                ...meal,
+                recipe_id: patch.recipe_id,
+                user_vote: patch.user_vote,
+                is_community_hit: patch.is_community_hit,
+              };
+            }
+            if (
+              patch.recipe_id &&
+              meal.recipe_id &&
+              meal.recipe_id === patch.recipe_id
+            ) {
+              return {
+                ...meal,
+                user_vote: patch.user_vote,
+                is_community_hit: patch.is_community_hit,
+              };
+            }
+            return meal;
+          }),
+        };
+      })
+    );
+  }
+
   if (showWizard || plans.length === 0) {
     return (
       <PlanGeneratorWizard
@@ -183,10 +224,12 @@ export function PlanShell({
       selectedPlanId={selectedPlanId}
       dealsById={dealsById}
       quota={quota}
+      isAuthenticated={isAuthenticated}
       profileWeeklyBudgetPln={initialProfile?.weekly_budget_pln ?? null}
       onQuotaChange={setQuota}
       onSelectPlan={handleSelectPlan}
       onPlanUpdated={handlePlanUpdated}
+      onMealFeedbackUpdated={handleMealFeedbackUpdated}
       onPlanDeleted={handlePlanDeleted}
       onStartNewPlan={() => setShowWizard(true)}
     />

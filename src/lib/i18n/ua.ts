@@ -231,6 +231,12 @@ export const uaDictionary: Dictionary = {
       carbs: "В",
     },
     emptyMealsTitle: "Немає страв для вибраного дня.",
+    favoriteBadge: "Твій фаворит",
+    communityHitBadge: "Хіт спільноти",
+    likeMealAria: "Подобається ця страва",
+    dislikeMealAria: "Не подобається ця страва",
+    feedbackFailed: "Не вдалося зберегти оцінку страви. Спробуйте ще раз.",
+    feedbackLoginRequired: "Увійдіть, щоб оцінювати страви та зберігати фаворитів.",
   },
   plan: {
     headerEyebrow: "Актуальна газетка",

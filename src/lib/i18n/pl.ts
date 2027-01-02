@@ -237,6 +237,12 @@ export const plDictionary: Dictionary = {
       carbs: "W",
     },
     emptyMealsTitle: "Brak posiłków dla wybranego dnia.",
+    favoriteBadge: "Twój faworyt",
+    communityHitBadge: "Hit społeczności",
+    likeMealAria: "Polub to danie",
+    dislikeMealAria: "Nie lubię tego dania",
+    feedbackFailed: "Nie udało się zapisać oceny dania. Spróbuj ponownie.",
+    feedbackLoginRequired: "Zaloguj się, aby oceniać dania i zapisywać faworytów.",
   },
   plan: {
     headerEyebrow: "Aktualna gazetka",

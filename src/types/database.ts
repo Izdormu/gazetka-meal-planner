@@ -68,6 +68,7 @@ export type DealRow = {
   regular_price_pln: number | null;
   promo_condition: string | null;
   macros_per_100g: DealMacrosPer100g;
+  ingredient_key?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -104,6 +105,7 @@ export type MealRow = {
   recipe_steps: RecipeStep[];
   ingredients_used: IngredientUsed[];
   macros: Macros;
+  recipe_id?: string | null;
   created_at: string;
 };
 
@@ -156,6 +158,57 @@ export type AiModelLimitRow = {
   updated_at: string;
 };
 
+export type RecipeStatus = "candidate" | "approved" | "archived";
+
+export type RecipeSource = "seed" | "ai_promoted" | "admin";
+
+export type CookMethod = "pan" | "oven" | "airfryer" | "pot" | "no_cook";
+
+export type RecipeIngredientRole = "main" | "carb" | "veg" | "pantry";
+
+export type RecipeVoteValue = -1 | 1;
+
+export type RecipeIngredient = {
+  ingredient_key: string;
+  name_sample?: string;
+  amount_g: number;
+  role: RecipeIngredientRole;
+  optional?: boolean;
+};
+
+export type RecipeRow = {
+  id: string;
+  slug: string;
+  status: RecipeStatus;
+  source: RecipeSource;
+  title_pl: string | null;
+  title_ua: string | null;
+  steps_pl: RecipeStep[];
+  steps_ua: RecipeStep[];
+  slot_types: MealType[];
+  mode_tags: PlanMode[];
+  prep_time_min: number | null;
+  cook_method: CookMethod | null;
+  allergen_flags: string[];
+  ingredients: RecipeIngredient[];
+  fingerprint: string;
+  likes_count: number;
+  dislikes_count: number;
+  repeat_count: number;
+  swap_out_count: number;
+  quality_score: number;
+  created_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RecipeFeedbackRow = {
+  user_id: string;
+  recipe_id: string;
+  vote: RecipeVoteValue;
+  updated_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -193,6 +246,7 @@ export type Database = {
           regular_price_pln?: number | null;
           promo_condition?: string | null;
           macros_per_100g?: DealMacrosPer100g;
+          ingredient_key?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -206,6 +260,7 @@ export type Database = {
           regular_price_pln?: number | null;
           promo_condition?: string | null;
           macros_per_100g?: DealMacrosPer100g;
+          ingredient_key?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -279,6 +334,7 @@ export type Database = {
           recipe_steps?: RecipeStep[];
           ingredients_used?: IngredientUsed[];
           macros?: Macros;
+          recipe_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -291,6 +347,7 @@ export type Database = {
           recipe_steps?: RecipeStep[];
           ingredients_used?: IngredientUsed[];
           macros?: Macros;
+          recipe_id?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -408,12 +465,106 @@ export type Database = {
         };
         Relationships: [];
       };
+      recipes: {
+        Row: RecipeRow;
+        Insert: {
+          id?: string;
+          slug: string;
+          status?: RecipeStatus;
+          source?: RecipeSource;
+          title_pl?: string | null;
+          title_ua?: string | null;
+          steps_pl?: RecipeStep[];
+          steps_ua?: RecipeStep[];
+          slot_types?: MealType[];
+          mode_tags?: PlanMode[];
+          prep_time_min?: number | null;
+          cook_method?: CookMethod | null;
+          allergen_flags?: string[];
+          ingredients?: RecipeIngredient[];
+          fingerprint: string;
+          likes_count?: number;
+          dislikes_count?: number;
+          repeat_count?: number;
+          swap_out_count?: number;
+          quality_score?: number;
+          created_by_user_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          slug?: string;
+          status?: RecipeStatus;
+          source?: RecipeSource;
+          title_pl?: string | null;
+          title_ua?: string | null;
+          steps_pl?: RecipeStep[];
+          steps_ua?: RecipeStep[];
+          slot_types?: MealType[];
+          mode_tags?: PlanMode[];
+          prep_time_min?: number | null;
+          cook_method?: CookMethod | null;
+          allergen_flags?: string[];
+          ingredients?: RecipeIngredient[];
+          fingerprint?: string;
+          likes_count?: number;
+          dislikes_count?: number;
+          repeat_count?: number;
+          swap_out_count?: number;
+          quality_score?: number;
+          created_by_user_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      recipe_feedback: {
+        Row: RecipeFeedbackRow;
+        Insert: {
+          user_id: string;
+          recipe_id: string;
+          vote: RecipeVoteValue;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          recipe_id?: string;
+          vote?: RecipeVoteValue;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recipe_feedback_recipe_id_fkey";
+            columns: ["recipe_id"];
+            isOneToOne: false;
+            referencedRelation: "recipes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      recompute_recipe_score: {
+        Args: {
+          p_recipe_id: string;
+        };
+        Returns: {
+          likes_count: number;
+          dislikes_count: number;
+          quality_score: number;
+        }[];
+      };
+      increment_recipe_counter: {
+        Args: {
+          p_recipe_id: string;
+          p_column: "repeat_count" | "swap_out_count";
+        };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;

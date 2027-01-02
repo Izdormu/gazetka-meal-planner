@@ -35,11 +35,12 @@
 | **#15** | `654d29b` | Admin Flyers UX Fix — Allow editing flyer `store` (`biedronka` ↔ `lidl`) alongside dates (`PATCH /api/flyers/[id]`), auto-reset upload inputs after parse & preview table after publish, plus `isPublishingRef` double-click lock | Done |
 | **#16** | `7252911` | Fix `generate-plan` Mix/5-day failure — Reorder `generate_plan` cascade (`gemini-3-flash-preview` first), add compact pipe-delimited `prompt-catalog.ts` (~7× smaller, deduplicated & store/category balanced), tighten step verbosity, raise primary timeout to `32s`, add `aiOverloaded` PL/UA message & test #11 | Done |
 | **#17** | `3d9a2f1` | 410-Test Live Stress Test & Fixes — Added `sanitize-meals.ts` (fixes `amount_g <= 0` 8.3% Zod failure rate + `airfryer_15m` clamp), schema `minimum: 1`, promoted `gemini-3.5-flash-lite` (500 RPD, 11–16s on 7d) primary w/ `gemini-3-flash-preview` fallback (`24s/28s/14s`), test #12 & 4/4 live re-test PASS | Done |
-| **#18** | *(pending)* | Beta Readiness Polish, Fallback Audit & Sharing UX — Whole-package budget transparency (`PlanGeneratorWizard` + `PlanViewer` via localStorage), `503` inline retry UX, `normalizeAttemptForModel()` Gemma adapter hardening, filter-before-cap invariant check, OG/Twitter metadata & `/profile` feedback link, test #13 | Done |
+| **#18** | `23921b9` | Beta Readiness Polish, Fallback Audit & Sharing UX — Whole-package budget transparency (`PlanGeneratorWizard` + `PlanViewer` via localStorage), `503` inline retry UX, `normalizeAttemptForModel()` Gemma adapter hardening, filter-before-cap invariant check, OG/Twitter metadata & `/profile` feedback link, test #13 | Done |
+| **#19** | *(pending)* | Recipe Library Foundation (Stage 1) — Migration `013_recipes_and_feedback.sql` live on `icxlfmmbqahkxhobnxur`, Bayesian scoring, Polish ingredient-key mapper, lazy AI candidate capture, `POST /api/meals/[id]/feedback`, implicit `repeat_count`/`swap_out_count` signals, `👍`/`👎` buttons + `Twój faworyt`/`Hit społeczności` badges on `/plan`, test #14 | Done |
 
 ---
 
-## Summary of Latest Steps (#5–#18)
+## Summary of Latest Steps (#5–#19)
 
 ### Крок #5 (`97fa348`) — Sprint 3: Universal Meal Plan Generator
 - Applied non-destructive `supabase/migrations/005_expand_meal_plan_modes.sql` expanding CHECK constraints for `high_protein`, `airfryer_15m`, `budget`, `student`, `vege`, `lactose_free` (preserving legacy aliases).
@@ -244,7 +245,7 @@
   - Added test #12 in `scripts/verify-edge-cases.ts` (`12/12 PASS`), updated test #11 primary assertion.
   - Live re-tested all 4 previously failing cases (`lite-03`, `lite-27`, `lite-35`, `lite-37`): **4/4 PASS** (`6.58s–13.18s`, 0 raw zero-amount ingredients). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
-### Крок #18 — Beta Readiness Polish, Fallback Audit & Sharing UX
+### Крок #18 (`23921b9`) — Beta Readiness Polish, Fallback Audit & Sharing UX
 - **Whole-package budget transparency (no DB migration):**
   - Added `budgetWholePackageNote` (PL/UA) in `PlanGeneratorWizard` Step 2 (`tight` warning + muted caption under `comfortable`) and Step 4 (below summary card when budget is set).
   - Stored optional `targetBudgetPln` per `planId` in `localStorage` (`gazetkaplan_plan_budgets`, bounded to 30 entries) via `src/lib/selected-plan.ts`, wired through `PlanShell` (`handlePlanGenerated` / `handlePlanDeleted`), and passed `profileWeeklyBudgetPln` fallback for `>= 5`-day plans into `PlanViewer`.
@@ -260,6 +261,26 @@
   - Added `metadataBase` (`NEXT_PUBLIC_SITE_URL` fallback `https://gazetka-meal-planner.vercel.app`), `alternates.canonical`, `openGraph` (`pl_PL`, `uk_UA`), and `twitter` card tags in `src/app/layout.tsx`.
   - Added compact **`Zgłoś błąd / Opinia` / `Повідомити про баг / Відгук`** card in `/profile` footer using validated `NEXT_PUBLIC_FEEDBACK_URL` (fallback `https://github.com/Izdormu/gazetka-meal-planner/issues/new`) and documented both optional env vars in `.env.example`.
 - **Verification:** Added test #13 in `scripts/verify-edge-cases.ts` (`13/13 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings, 25 routes).
+
+### Крок #19 — Recipe Library Foundation (Stage 1): Migration 013, Likes/Dislikes & Auto-Capture of AI Candidates
+- **Live DB Migration (`supabase/migrations/013_recipes_and_feedback.sql`):**
+  - Applied directly to `icxlfmmbqahkxhobnxur` via `npx supabase db query --remote=icxlfmmbqahkxhobnxur --yes -f ...` and verified tables, columns, RLS flags, policies, and RPCs.
+  - Created `public.recipes` (`candidate` / `approved` / `archived`, `seed` / `ai_promoted` / `admin`, single-language-safe title CHECK, GIN indexes on `slot_types`/`mode_tags`, `fingerprint` dedup key, Bayesian `quality_score` default `0.6500`), `public.recipe_feedback` (`vote IN (-1, 1)`, PK `(user_id, recipe_id)`), and added nullable `deals.ingredient_key` & `meals.recipe_id`.
+  - Enabled strict RLS (`recipes`: `SELECT` approved or user-linked; `recipe_feedback`: `SELECT` own; all writes server-side `service_role` only).
+  - Created `SECURITY DEFINER` RPCs (executable only by `service_role`): `recompute_recipe_score(p_recipe_id)` and `increment_recipe_counter(p_recipe_id, p_column)`.
+- **Shared helpers (`src/lib/recipes/`):**
+  - `scoring.ts`: Bayesian quality score (`prior=0.65`, `m=5`) + `shouldShowCommunityHitBadge` (`>= 3` votes AND score `>= 0.72`).
+  - `ingredient-keys.ts`: Polish diacritic-safe mapper (~65 core supermarket items), role classifier, and allergen flag inference (honors `bez laktozy` / `bez glutenu`).
+  - `candidates.ts`: deterministic SHA-256 `buildRecipeFingerprint`, PL+UA `buildRecipeSlug`, `detectMealLanguage`, `inferCookMethod`, and lazy `ensureCandidateRecipeForMeal()` (scales ingredients to 1 portion, never overwrites `approved` recipes, handles `23505` races, links `meals.recipe_id`).
+- **API & Implicit Signals:**
+  - New `POST /api/meals/[id]/feedback` (SSR auth + ownership check, Zod `{ vote: -1 | 0 | 1 }`, lazy candidate capture, upsert/delete vote, atomic `recompute_recipe_score`).
+  - Non-blocking `repeat_count` increment in `POST /api/meals/cook-two-days` (copies `recipe_id` and preserves on rollback).
+  - Non-blocking `swap_out_count` increment on outgoing recipe in `POST /api/swap-meal` (resets `recipe_id: null` on replacement and preserves on rollback).
+  - Hydrated `user_vote` and `is_community_hit` on `MealView` inside `src/lib/plans/load-user-plans.ts`.
+- **`/plan` UI & i18n (PL/UA):**
+  - Added tactile `👍` / `👎` buttons on meal cards in `PlanViewer` with per-meal `useRef` double-tap lock, optimistic toggle with rollback, sibling meal sync in `PlanShell`, and guest login prompt.
+  - Added **`Twój faworyt` / `Твій фаворит`** (`user_vote === 1`) and **`Hit społeczności` / `Хіт спільноти`** (`is_community_hit`) micro-badges.
+- **Verification:** Added test #14 in `scripts/verify-edge-cases.ts` (`14/14 PASS`). Verified `verify-package-math.ts`, `tsc`, `lint`, and `build` (0 errors/warnings).
 
 ---
 

@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { getDictionary } from "@/lib/i18n";
 import { getServerLocale } from "@/lib/i18n/server";
 import { recalculateAndSyncShoppingItems } from "@/lib/plan-recalculate";
+import { ensureCandidateRecipeForMeal } from "@/lib/recipes/candidates";
 import { CookTwoDaysRequestSchema } from "@/lib/schemas";
 import { STORE_STAPLES_BY_ID } from "@/lib/store-staples";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { DealRow } from "@/types/database";
 
@@ -107,6 +109,7 @@ export async function POST(request: Request) {
         recipe_steps: sourceMeal.recipe_steps,
         ingredients_used: sourceMeal.ingredients_used,
         macros: sourceMeal.macros,
+        recipe_id: sourceMeal.recipe_id ?? null,
       })
       .eq("id", existingNextSlot.id)
       .select("*")
@@ -132,6 +135,7 @@ export async function POST(request: Request) {
         recipe_steps: sourceMeal.recipe_steps,
         ingredients_used: sourceMeal.ingredients_used,
         macros: sourceMeal.macros,
+        recipe_id: sourceMeal.recipe_id ?? null,
       })
       .select("*")
       .single();
@@ -146,7 +150,7 @@ export async function POST(request: Request) {
     updatedNextMeal = data;
   }
 
-  const nextMeals = existingNextSlot
+  let nextMeals = existingNextSlot
     ? planMeals.map((m) => (m.id === updatedNextMeal.id ? updatedNextMeal : m))
     : [...planMeals, updatedNextMeal];
 
@@ -198,6 +202,7 @@ export async function POST(request: Request) {
           recipe_steps: existingNextSlot.recipe_steps,
           ingredients_used: existingNextSlot.ingredients_used,
           macros: existingNextSlot.macros,
+          recipe_id: existingNextSlot.recipe_id ?? null,
         })
         .eq("id", existingNextSlot.id);
     } else {
@@ -208,6 +213,57 @@ export async function POST(request: Request) {
       { error: dict.planView.cookTwoDaysFailed },
       { status: recalc.status }
     );
+  }
+
+  // Best-effort implicit signal: ensure candidate recipe exists and increment repeat_count.
+  try {
+    const admin = createAdminClient();
+    if (admin) {
+      let recipeId = sourceMeal.recipe_id ?? null;
+
+      if (!recipeId) {
+        const { data: profile } = await supabase
+          .from("user_profiles")
+          .select("household_size")
+          .eq("user_id", user.id)
+          .maybeSingle();
+
+        const dealNamesById = new Map<string, string>();
+        for (const [dealId, deal] of dealsById.entries()) {
+          dealNamesById.set(dealId, deal.name);
+        }
+
+        const ensured = await ensureCandidateRecipeForMeal(
+          admin,
+          sourceMeal,
+          {
+            userId: user.id,
+            mode: plan.mode,
+            householdSize: profile?.household_size ?? 1,
+          },
+          dealNamesById
+        );
+        recipeId = ensured.recipeId;
+
+        await admin
+          .from("meals")
+          .update({ recipe_id: recipeId })
+          .eq("id", updatedNextMeal.id);
+
+        nextMeals = nextMeals.map((m) =>
+          m.id === sourceMeal.id || m.id === updatedNextMeal.id
+            ? { ...m, recipe_id: recipeId }
+            : m
+        );
+      }
+
+      await admin.rpc("increment_recipe_counter", {
+        p_recipe_id: recipeId,
+        p_column: "repeat_count",
+      });
+    }
+  } catch (signalErr) {
+    console.warn("[cook-two-days] Non-blocking repeat_count error:", signalErr);
   }
 
   return NextResponse.json({

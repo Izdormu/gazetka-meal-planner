@@ -5,11 +5,13 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
+  Award,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
   CopyPlus,
+  Heart,
   Info,
   Loader2,
   Package,
@@ -17,6 +19,8 @@ import {
   ReceiptText,
   RefreshCw,
   ShoppingBasket,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -37,9 +41,14 @@ import { cn } from "@/lib/utils";
 import type {
   MealPlanRow,
   MealRow,
+  RecipeVoteValue,
   ShoppingItemRow,
 } from "@/types/database";
-import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
+import type {
+  DealSummary,
+  MealView,
+  SavedPlanBundle,
+} from "@/types/plan-view";
 import type { UserAiQuota } from "@/types/quota";
 
 function formatPln(amount: number): string {
@@ -59,6 +68,7 @@ interface PlanViewerProps {
   selectedPlanId: string;
   dealsById: Record<string, DealSummary>;
   quota: UserAiQuota | null;
+  isAuthenticated?: boolean;
   profileWeeklyBudgetPln?: number | null;
   onQuotaChange?: (quota: UserAiQuota) => void;
   onSelectPlan: (planId: string) => void;
@@ -66,6 +76,15 @@ interface PlanViewerProps {
     updatedBundle: SavedPlanBundle,
     newDeals?: DealSummary[],
     nextQuota?: UserAiQuota
+  ) => void;
+  onMealFeedbackUpdated?: (
+    planId: string,
+    mealId: string,
+    patch: {
+      recipe_id: string | null;
+      user_vote: RecipeVoteValue | null;
+      is_community_hit: boolean;
+    }
   ) => void;
   onPlanDeleted: (planId: string) => void;
   onStartNewPlan: () => void;
@@ -76,10 +95,12 @@ export function PlanViewer({
   selectedPlanId,
   dealsById,
   quota,
+  isAuthenticated = true,
   profileWeeklyBudgetPln = null,
   onQuotaChange,
   onSelectPlan,
   onPlanUpdated,
+  onMealFeedbackUpdated,
   onPlanDeleted,
   onStartNewPlan,
 }: PlanViewerProps) {
@@ -100,6 +121,7 @@ export function PlanViewer({
     value: number | null;
   } | null>(null);
   const actionInFlightRef = useRef<boolean>(false);
+  const votingMealIdsRef = useRef<Set<string>>(new Set());
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -199,7 +221,9 @@ export function PlanViewer({
       }
 
       const nextMeals = activeBundle.meals.map((m) =>
-        m.id === payload.meal!.id ? payload.meal! : m
+        m.id === payload.meal!.id
+          ? { ...payload.meal!, user_vote: null, is_community_hit: false }
+          : m
       );
 
       onPlanUpdated(
@@ -228,7 +252,7 @@ export function PlanViewer({
     }
   }
 
-  async function handleCookTwoDays(meal: MealRow) {
+  async function handleCookTwoDays(meal: MealView) {
     if (actionInFlightRef.current) return;
     actionInFlightRef.current = true;
     setActionFeedback(null);
@@ -265,14 +289,31 @@ export function PlanViewer({
         return;
       }
 
+      const prevById = new Map(activeBundle.meals.map((m) => [m.id, m]));
+      const targetDay = payload.targetDay ?? meal.day_number + 1;
+      const mergedMeals: MealView[] = payload.meals.map((m) => {
+        if (m.id === meal.id || (m.day_number === targetDay && m.meal_type === meal.meal_type)) {
+          return {
+            ...m,
+            user_vote: meal.user_vote ?? null,
+            is_community_hit: meal.is_community_hit ?? false,
+          };
+        }
+        const previous = prevById.get(m.id);
+        return {
+          ...m,
+          user_vote: previous?.user_vote ?? null,
+          is_community_hit: previous?.is_community_hit ?? false,
+        };
+      });
+
       onPlanUpdated({
         ...activeBundle,
         plan: payload.plan,
-        meals: payload.meals,
+        meals: mergedMeals,
         shoppingItems: payload.shoppingItems,
       });
 
-      const targetDay = payload.targetDay ?? meal.day_number + 1;
       setActionFeedback({
         type: "success",
         message: `${dict.planView.cookTwoDaysSuccessPrefix} ${dict.planView.dayPrefix} ${targetDay} ${dict.planView.cookTwoDaysSuccessSuffix}`,
@@ -285,6 +326,81 @@ export function PlanViewer({
     } finally {
       actionInFlightRef.current = false;
       setCopyingMealId(null);
+    }
+  }
+
+  async function handleVoteMeal(meal: MealView, targetVote: RecipeVoteValue) {
+    if (!isAuthenticated) {
+      setActionFeedback({
+        type: "error",
+        message: dict.planView.feedbackLoginRequired,
+      });
+      return;
+    }
+
+    if (votingMealIdsRef.current.has(meal.id)) return;
+    votingMealIdsRef.current.add(meal.id);
+
+    const prevVote: RecipeVoteValue | null = meal.user_vote ?? null;
+    const prevRecipeId: string | null = meal.recipe_id ?? null;
+    const prevHit = Boolean(meal.is_community_hit);
+    const nextVote: -1 | 0 | 1 = prevVote === targetVote ? 0 : targetVote;
+
+    setActionFeedback(null);
+    onMealFeedbackUpdated?.(plan.id, meal.id, {
+      recipe_id: prevRecipeId,
+      user_vote: nextVote === 0 ? null : nextVote,
+      is_community_hit: prevHit,
+    });
+
+    try {
+      const response = await fetch(`/api/meals/${meal.id}/feedback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vote: nextVote }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        ok?: boolean;
+        recipeId?: string | null;
+        userVote?: RecipeVoteValue | null;
+        isCommunityHit?: boolean;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.ok) {
+        onMealFeedbackUpdated?.(plan.id, meal.id, {
+          recipe_id: prevRecipeId,
+          user_vote: prevVote,
+          is_community_hit: prevHit,
+        });
+        setActionFeedback({
+          type: "error",
+          message:
+            response.status === 401
+              ? dict.planView.feedbackLoginRequired
+              : payload?.error || dict.planView.feedbackFailed,
+        });
+        return;
+      }
+
+      onMealFeedbackUpdated?.(plan.id, meal.id, {
+        recipe_id: payload.recipeId ?? prevRecipeId,
+        user_vote: payload.userVote ?? null,
+        is_community_hit: Boolean(payload.isCommunityHit),
+      });
+    } catch {
+      onMealFeedbackUpdated?.(plan.id, meal.id, {
+        recipe_id: prevRecipeId,
+        user_vote: prevVote,
+        is_community_hit: prevHit,
+      });
+      setActionFeedback({
+        type: "error",
+        message: dict.planView.feedbackFailed,
+      });
+    } finally {
+      votingMealIdsRef.current.delete(meal.id);
     }
   }
 
@@ -628,14 +744,80 @@ export function PlanViewer({
             return (
               <Card key={meal.id}>
                 <CardHeader className="p-4 pb-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary">
-                      {dict.mealTypes[meal.meal_type]}
-                    </Badge>
-                    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                      <Clock className="h-3.5 w-3.5" />
-                      {meal.prep_time_min} {dict.planView.prepTimeSuffix}
-                    </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="secondary">
+                        {dict.mealTypes[meal.meal_type]}
+                      </Badge>
+                      {meal.user_vote === 1 && (
+                        <Badge
+                          variant="outline"
+                          className="gap-1 border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"
+                        >
+                          <Heart className="h-3 w-3 fill-current" />
+                          <span>{dict.planView.favoriteBadge}</span>
+                        </Badge>
+                      )}
+                      {meal.is_community_hit && (
+                        <Badge
+                          variant="outline"
+                          className="gap-1 border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200"
+                        >
+                          <Award className="h-3 w-3" />
+                          <span>{dict.planView.communityHitBadge}</span>
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                        <Clock className="h-3.5 w-3.5" />
+                        {meal.prep_time_min} {dict.planView.prepTimeSuffix}
+                      </span>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          id={`meal-like-${meal.id}`}
+                          type="button"
+                          aria-label={dict.planView.likeMealAria}
+                          aria-pressed={meal.user_vote === 1}
+                          onClick={() => handleVoteMeal(meal, 1)}
+                          className={cn(
+                            "flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer",
+                            meal.user_vote === 1
+                              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                          )}
+                        >
+                          <ThumbsUp
+                            className={cn(
+                              "h-3.5 w-3.5",
+                              meal.user_vote === 1 && "fill-current"
+                            )}
+                          />
+                        </button>
+                        <button
+                          id={`meal-dislike-${meal.id}`}
+                          type="button"
+                          aria-label={dict.planView.dislikeMealAria}
+                          aria-pressed={meal.user_vote === -1}
+                          onClick={() => handleVoteMeal(meal, -1)}
+                          className={cn(
+                            "flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer",
+                            meal.user_vote === -1
+                              ? "border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                              : "border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground"
+                          )}
+                        >
+                          <ThumbsDown
+                            className={cn(
+                              "h-3.5 w-3.5",
+                              meal.user_vote === -1 && "fill-current"
+                            )}
+                          />
+                        </button>
+                      </div>
+                    </div>
                   </div>
                   <CardTitle className="mt-1.5 text-base">
                     {meal.title}

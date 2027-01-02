@@ -1,15 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { shouldShowCommunityHitBadge } from "@/lib/recipes/scoring";
 import type {
   Database,
   MealRow,
+  RecipeVoteValue,
   ShoppingItemRow,
   StoreSlug,
 } from "@/types/database";
-import type { DealSummary, SavedPlanBundle } from "@/types/plan-view";
+import type {
+  DealSummary,
+  MealView,
+  SavedPlanBundle,
+} from "@/types/plan-view";
 
 /**
- * Loads the authenticated user's latest meal plans along with their meals,
- * shopping items, and referenced flyer deal summaries using the RLS-scoped client.
+ * Loads the authenticated user's latest meal plans along with their meals
+ * (enriched with user_vote and is_community_hit), shopping items, and
+ * referenced flyer deal summaries using the RLS-scoped client.
  */
 export async function loadUserPlansAndDeals(
   supabase: SupabaseClient<Database>,
@@ -43,11 +50,16 @@ export async function loadUserPlansAndDeals(
 
   const mealsByPlan = new Map<string, MealRow[]>();
   const referencedDealIds = new Set<string>();
+  const referencedRecipeIds = new Set<string>();
 
   for (const meal of mealRows ?? []) {
     const list = mealsByPlan.get(meal.plan_id) ?? [];
     list.push(meal);
     mealsByPlan.set(meal.plan_id, list);
+
+    if (meal.recipe_id) {
+      referencedRecipeIds.add(meal.recipe_id);
+    }
 
     for (const ing of meal.ingredients_used) {
       if (ing.deal_id) {
@@ -63,6 +75,37 @@ export async function loadUserPlansAndDeals(
     shoppingByPlan.set(item.plan_id, list);
     if (item.deal_id) {
       referencedDealIds.add(item.deal_id);
+    }
+  }
+
+  const userVoteByRecipeId = new Map<string, RecipeVoteValue>();
+  const communityHitByRecipeId = new Map<string, boolean>();
+
+  const recipeIds = Array.from(referencedRecipeIds);
+  if (recipeIds.length > 0) {
+    const [feedbackRes, recipesRes] = await Promise.all([
+      supabase
+        .from("recipe_feedback")
+        .select("recipe_id, vote")
+        .eq("user_id", userId)
+        .in("recipe_id", recipeIds),
+      supabase
+        .from("recipes")
+        .select("id, likes_count, dislikes_count, quality_score")
+        .in("id", recipeIds),
+    ]);
+
+    for (const row of feedbackRes.data ?? []) {
+      if (row.vote === 1 || row.vote === -1) {
+        userVoteByRecipeId.set(row.recipe_id, row.vote);
+      }
+    }
+
+    for (const recipe of recipesRes.data ?? []) {
+      communityHitByRecipeId.set(
+        recipe.id,
+        shouldShowCommunityHitBadge(recipe.likes_count, recipe.dislikes_count)
+      );
     }
   }
 
@@ -110,9 +153,21 @@ export async function loadUserPlansAndDeals(
   }
 
   for (const plan of planRows) {
+    const enrichedMeals: MealView[] = (mealsByPlan.get(plan.id) ?? []).map(
+      (meal) => ({
+        ...meal,
+        user_vote: meal.recipe_id
+          ? (userVoteByRecipeId.get(meal.recipe_id) ?? null)
+          : null,
+        is_community_hit: meal.recipe_id
+          ? Boolean(communityHitByRecipeId.get(meal.recipe_id))
+          : false,
+      })
+    );
+
     plans.push({
       plan,
-      meals: mealsByPlan.get(plan.id) ?? [],
+      meals: enrichedMeals,
       shoppingItems: shoppingByPlan.get(plan.id) ?? [],
     });
   }
