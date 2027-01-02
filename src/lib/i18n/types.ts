@@ -463,7 +463,97 @@ export interface Dictionary {
   };
   adminTabs: {
     flyers: string;
+    recipes: string;
     usage: string;
+  };
+  adminRecipes: {
+    pageTitle: string;
+    title: string;
+    subtitle: string;
+    newRecipeCta: string;
+    kpiCandidates: string;
+    kpiApproved: string;
+    kpiArchived: string;
+    statusTabs: {
+      all: string;
+      candidate: string;
+      approved: string;
+      archived: string;
+    };
+    sources: {
+      all: string;
+      seed: string;
+      ai_promoted: string;
+      admin: string;
+    };
+    sorts: {
+      newest: string;
+      quality_score: string;
+      likes: string;
+      repeats: string;
+      swap_outs: string;
+    };
+    cookMethods: {
+      pan: string;
+      oven: string;
+      airfryer: string;
+      pot: string;
+      no_cook: string;
+    };
+    roles: {
+      main: string;
+      carb: string;
+      veg: string;
+      pantry: string;
+    };
+    searchPlaceholder: string;
+    allModes: string;
+    allSlots: string;
+    allSources: string;
+    editCta: string;
+    approveCta: string;
+    archiveCta: string;
+    deleteCta: string;
+    confirmDeleteCta: string;
+    cancelCta: string;
+    saveCta: string;
+    savingCta: string;
+    createTitle: string;
+    editTitle: string;
+    titlePlLabel: string;
+    titleUaLabel: string;
+    stepsPlLabel: string;
+    stepsUaLabel: string;
+    stepsHint: string;
+    slotsLabel: string;
+    modesLabel: string;
+    prepTimeLabel: string;
+    cookMethodLabel: string;
+    allergensLabel: string;
+    allergensHint: string;
+    ingredientsLabel: string;
+    addIngredientCta: string;
+    ingredientKeyLabel: string;
+    ingredientNameLabel: string;
+    ingredientAmountLabel: string;
+    ingredientRoleLabel: string;
+    ingredientOptionalLabel: string;
+    statusLabel: string;
+    emptyList: string;
+    loadFailed: string;
+    saveFailed: string;
+    approveFailed: string;
+    deleteFailed: string;
+    savedSuccess: string;
+    deletedSuccess: string;
+    missingPlTitle: string;
+    missingUaTitle: string;
+    scoreLabel: string;
+    prevPage: string;
+    nextPage: string;
+    pageOf: string;
+    minSuffix: string;
+    closeAria: string;
   };
   adminUsage: {
     pageTitle: string;

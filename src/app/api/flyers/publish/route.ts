@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/auth/admin";
+import { inferIngredientKey } from "@/lib/recipes/ingredient-keys";
 import { PublishFlyerRequestSchema } from "@/lib/schemas";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -83,6 +84,7 @@ export async function POST(request: Request) {
     regular_price_pln: deal.regular_price_pln,
     promo_condition: deal.promo_condition,
     macros_per_100g: deal.macros_per_100g,
+    ingredient_key: inferIngredientKey(deal.name),
   }));
 
   const { error: dealsError } = await admin.from("deals").insert(dealRows);

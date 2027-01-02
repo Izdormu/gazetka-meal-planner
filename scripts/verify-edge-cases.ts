@@ -27,6 +27,7 @@ import {
   normalizeAuthEmail,
   parseCooldownSecondsFromError,
 } from "../src/lib/auth/magic-link";
+import { validateApprovalReadiness } from "../src/lib/admin/recipes";
 import {
   buildRecipeFingerprint,
   buildRecipeSlug,
@@ -40,6 +41,8 @@ import {
   computeBayesianQualityScore,
   shouldShowCommunityHitBadge,
 } from "../src/lib/recipes/scoring";
+import { SEED_RECIPES } from "../src/lib/recipes/seed-data";
+import { validateSeedRecipes } from "../src/lib/recipes/validate-seed";
 import {
   GeneratedPlanOutputSchema,
   GeneratePlanRequestSchema,
@@ -1022,6 +1025,60 @@ test("Recipe library foundation: Bayesian scoring, Community Hit gate, ingredien
   assert.equal(MealFeedbackRequestSchema.safeParse({ vote: 0 }).success, true);
   assert.equal(MealFeedbackRequestSchema.safeParse({ vote: 2 }).success, false);
   assert.equal(MealFeedbackRequestSchema.safeParse({ vote: "1" }).success, false);
+});
+
+// 15. Action #20: anti-false-positive ingredient keys, seed catalog validity & approval readiness
+test("Stage 2 recipes: anti-false-positive deal keys, curated seed validation & approval readiness", () => {
+  // Real-world Biedronka/Lidl edge cases
+  assert.equal(inferIngredientKey("Masło ekstra Polskie Mlekovita lub Łaciate"), "butter");
+  assert.equal(inferIngredientKey("Polędwica z dorsza atlantyckiego"), "cod");
+  assert.equal(inferIngredientKey("Salami pepperoni Kraina Wędlin"), "salami");
+  assert.equal(inferIngredientKey("Parówki z szynki Kraina Wędlin 250 g"), "sausage");
+  assert.equal(inferIngredientKey("Bułka ze skyrem"), "bread_rolls");
+  assert.equal(inferIngredientKey("Ser topiony Światowid (z szynką)"), "cream_cheese");
+  assert.equal(inferIngredientKey("Mleko kokosowe 400 ml"), "coconut_milk");
+  assert.equal(inferIngredientKey("Masło orzechowe 100%"), "peanut_butter");
+  assert.equal(inferIngredientKey("Sok jabłkowy Solevita"), null);
+  assert.equal(inferIngredientKey("Oliwki zielone nadziewane papryką"), "olives");
+  assert.equal(inferIngredientKey("Antipasti bez zalewy olejowej Donatello"), null);
+  assert.equal(inferIngredientKey("Rzeźnik Polski kurczak – filety z piersi, XXL"), "chicken_breast");
+  assert.equal(inferIngredientKey("Rzeźnik Kaczka – filet z piersi ze skórą"), "duck");
+
+  // Allergen edge cases
+  assert.deepEqual(inferAllergenFlags(["Masło orzechowe 100%"]), ["nuts"]);
+  assert.deepEqual(inferAllergenFlags(["Mleko kokosowe 400 ml"]), []);
+
+  // Curated seed catalog passes all rules with 0 errors
+  const seedCheck = validateSeedRecipes(SEED_RECIPES);
+  assert.equal(
+    seedCheck.ok,
+    true,
+    `Seed validation errors: ${seedCheck.errors.join("; ")}`
+  );
+
+  // Approval readiness blocks single-language candidate and passes complete PL+UA recipe
+  const incomplete = validateApprovalReadiness({
+    title_pl: "Kurczak z ryżem",
+    title_ua: null,
+    steps_pl: [{ step_number: 1, instruction: "Podsmaż." }],
+    steps_ua: [],
+    slot_types: ["lunch"],
+    ingredients: [{ ingredient_key: "chicken_breast", amount_g: 180, role: "main" }],
+  });
+  assert.equal(incomplete.ok, false);
+  if (!incomplete.ok) {
+    assert.deepEqual(incomplete.missing, ["title_ua", "steps_ua"]);
+  }
+
+  const ready = validateApprovalReadiness({
+    title_pl: "Kurczak z ryżem",
+    title_ua: "Курка з рисом",
+    steps_pl: [{ step_number: 1, instruction: "Podsmaż." }],
+    steps_ua: [{ step_number: 1, instruction: "Обсмажте." }],
+    slot_types: ["lunch"],
+    ingredients: [{ ingredient_key: "chicken_breast", amount_g: 180, role: "main" }],
+  });
+  assert.equal(ready.ok, true);
 });
 
 console.log(`\nAll ${passed} edge-case checks passed.`);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, BarChart3, FileText } from "lucide-react";
+import { ArrowLeft, BarChart3, BookOpen, FileText } from "lucide-react";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -27,6 +27,12 @@ export function AdminNavTabs({
       href: "/admin/flyers",
       label: dict.adminTabs.flyers,
       icon: FileText,
+    },
+    {
+      id: "admin-tab-recipes",
+      href: "/admin/recipes",
+      label: dict.adminTabs.recipes,
+      icon: BookOpen,
     },
     {
       id: "admin-tab-usage",
@@ -64,7 +70,7 @@ export function AdminNavTabs({
 
       <nav
         aria-label={dict.adminFlyers.eyebrow}
-        className="grid grid-cols-2 gap-2 rounded-2xl bg-secondary/70 p-1.5 sm:inline-flex"
+        className="grid grid-cols-3 gap-1.5 rounded-2xl bg-secondary/70 p-1.5 sm:inline-flex"
       >
         {adminTabs.map(({ id, href, label, icon: Icon }) => {
           const isActive =

@@ -313,6 +313,89 @@ export const UpdateAiModelLimitSchema = z
     { message: "Provide daily_rpd_limit, used_today, or reset." }
   );
 
+export const RecipeStatusSchema = z.enum(["candidate", "approved", "archived"]);
+
+export const RecipeSourceSchema = z.enum(["seed", "ai_promoted", "admin"]);
+
+export const CookMethodSchema = z.enum([
+  "pan",
+  "oven",
+  "airfryer",
+  "pot",
+  "no_cook",
+]);
+
+export const RecipeIngredientRoleSchema = z.enum([
+  "main",
+  "carb",
+  "veg",
+  "pantry",
+]);
+
+export const RecipeIngredientSchema = z.object({
+  ingredient_key: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[a-z0-9_]+$/, "Use lowercase letters, digits, and underscores."),
+  name_sample: z.string().trim().max(120).optional(),
+  amount_g: z.number().int().min(1).max(2000),
+  role: RecipeIngredientRoleSchema,
+  optional: z.boolean().optional(),
+});
+
+export const AdminRecipesSortSchema = z.enum([
+  "newest",
+  "quality_score",
+  "likes",
+  "repeats",
+  "swap_outs",
+]);
+
+export const AdminRecipesQuerySchema = z.object({
+  status: z.enum(["all", "candidate", "approved", "archived"]).default("all"),
+  mode: PlanModeSchema.optional(),
+  slot: MealTypeSchema.optional(),
+  source: RecipeSourceSchema.optional(),
+  q: z.string().trim().max(80).optional(),
+  sort: AdminRecipesSortSchema.default("newest"),
+  page: z.coerce.number().int().min(1).max(500).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(24),
+});
+
+export const AdminCreateRecipeSchema = z.object({
+  title_pl: z.string().trim().max(160).nullable().optional(),
+  title_ua: z.string().trim().max(160).nullable().optional(),
+  steps_pl: z.array(RecipeStepSchema).max(12).optional().default([]),
+  steps_ua: z.array(RecipeStepSchema).max(12).optional().default([]),
+  slot_types: z.array(MealTypeSchema).min(1).max(4),
+  mode_tags: z.array(PlanModeSchema).max(6).optional().default([]),
+  prep_time_min: z.number().int().min(1).max(240).nullable().optional(),
+  cook_method: CookMethodSchema.nullable().optional(),
+  allergen_flags: z.array(z.string().trim().min(1).max(40)).max(12).optional().default([]),
+  ingredients: z.array(RecipeIngredientSchema).min(1).max(40),
+  status: RecipeStatusSchema.optional().default("candidate"),
+});
+
+export const AdminUpdateRecipeSchema = z
+  .object({
+    title_pl: z.string().trim().max(160).nullable().optional(),
+    title_ua: z.string().trim().max(160).nullable().optional(),
+    steps_pl: z.array(RecipeStepSchema).max(12).optional(),
+    steps_ua: z.array(RecipeStepSchema).max(12).optional(),
+    slot_types: z.array(MealTypeSchema).max(4).optional(),
+    mode_tags: z.array(PlanModeSchema).max(6).optional(),
+    prep_time_min: z.number().int().min(1).max(240).nullable().optional(),
+    cook_method: CookMethodSchema.nullable().optional(),
+    allergen_flags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+    ingredients: z.array(RecipeIngredientSchema).max(40).optional(),
+    status: RecipeStatusSchema.optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, {
+    message: "Provide at least one field to update.",
+  });
+
 export type DealMacrosPer100g = z.infer<typeof DealMacrosPer100gSchema>;
 export type ParsedDeal = z.infer<typeof ParsedDealSchema>;
 export type ParsedFlyerResponse = z.infer<typeof ParsedFlyerResponseSchema>;
@@ -336,3 +419,7 @@ export type UpdateAiTaskSettingInput = z.infer<
   typeof UpdateAiTaskSettingSchema
 >;
 export type UpdateAiModelLimitInput = z.infer<typeof UpdateAiModelLimitSchema>;
+export type AdminRecipesSort = z.infer<typeof AdminRecipesSortSchema>;
+export type AdminRecipesQuery = z.infer<typeof AdminRecipesQuerySchema>;
+export type AdminCreateRecipeInput = z.infer<typeof AdminCreateRecipeSchema>;
+export type AdminUpdateRecipeInput = z.infer<typeof AdminUpdateRecipeSchema>;
